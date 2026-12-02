@@ -247,4 +247,5 @@ Aethryn/
 
 ## Лицензия
 
-Код AETHRYN распространяется по лицензии MIT (файл `LICENSE` добавьте в GitHub-репозиторий, если его там ещё нет). Сторонние файлы `sokol_gfx.h` и `sokol_log.h` распространяются по лицензии zlib из проекта [sokol](https://github.com/floooh/sokol).
+Код AETHRYN распространяется по лицензии MIT
+Сторонние файлы `sokol_gfx.h` и `sokol_log.h` распространяются по лицензии zlib из проекта [sokol](https://github.com/floooh/sokol).
