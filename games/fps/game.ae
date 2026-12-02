@@ -1,0 +1,606 @@
+// AETHRYN: Breach — шутер от первого лица.
+// Запуск: aethryn run games/fps/game.ae
+//
+// Управление:
+//   Мышь       — обзор
+//   WASD       — движение
+//   Shift      — бег
+//   Space      — прыжок
+//   ЛКМ        — стрельба
+//   R          — перезарядка / рестарт после смерти
+//   Escape     — пауза / освобождение мыши
+
+app "Aethryn: Breach"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    title: "Aethryn: Breach"
+    clear_color: rgb(0.055, 0.065, 0.095)
+    ambient: 0.42
+    gravity: vec3(0, -18.0, 0)
+}
+
+component Health {
+    hp: 100
+    max: 100
+}
+
+component Enemy {
+    speed: 2.4
+    damage: 9
+    attackRange: 1.8
+    attackTimer: 0.0
+    avoidTimer: 0.0
+    avoidSign: 1.0
+}
+
+component FX {
+    life: 0.16
+}
+
+prefab Enemy {
+    Transform { position: vec3(0, 0.9, 0), scale: vec3(0.8, 1.8, 0.8) }
+    Mesh { primitive: "cube", color: rgb(0.78, 0.12, 0.10) }
+    Rigidbody { type: "dynamic", mass: 50.0, restitution: 0.0, friction: 0.6, damping: 0.1 }
+    Collider { shape: "box", size: vec3(1, 1, 1) }
+    Health { hp: 100, max: 100 }
+    Enemy { speed: 2.4, damage: 9, attackRange: 1.8, attackTimer: 0.0, avoidTimer: 0.0, avoidSign: 1.0 }
+}
+
+prefab Spark {
+    Transform { position: vec3(0, 0, 0), scale: vec3(0.1, 0.1, 0.1) }
+    Mesh { primitive: "sphere", color: rgb(1.0, 0.85, 0.25) }
+    FX { life: 0.16 }
+}
+
+scene Arena {
+    camera: Camera {
+        position: vec3(0, 1.5, 0)
+        look_at: vec3(0, 1.5, -10)
+        fov: 72
+        near: 0.08
+        far: 160
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.45, -1.0, -0.35)
+        color: rgb(1.0, 0.94, 0.84)
+        intensity: 1.15
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(44, 1, 44) }
+        Mesh { primitive: "cube", color: rgb(0.18, 0.21, 0.22) }
+        Rigidbody { type: "static", friction: 0.9 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallNorth {
+        Transform { position: vec3(0, 3, -22), scale: vec3(44, 6, 1) }
+        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallSouth {
+        Transform { position: vec3(0, 3, 22), scale: vec3(44, 6, 1) }
+        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallWest {
+        Transform { position: vec3(-22, 3, 0), scale: vec3(1, 6, 44) }
+        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallEast {
+        Transform { position: vec3(22, 3, 0), scale: vec3(1, 6, 44) }
+        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity CrateA {
+        Transform { position: vec3(-6, 1, -4), scale: vec3(3, 2, 3) }
+        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity CrateB {
+        Transform { position: vec3(6, 1, -4), scale: vec3(3, 2, 3) }
+        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity CrateC {
+        Transform { position: vec3(-8, 1, 7), scale: vec3(3, 2, 3) }
+        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity CrateD {
+        Transform { position: vec3(8, 1, 7), scale: vec3(3, 2, 3) }
+        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity LowCover {
+        Transform { position: vec3(0, 0.6, -9), scale: vec3(7, 1.2, 2) }
+        Mesh { primitive: "cube", color: rgb(0.34, 0.40, 0.45) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity PillarA {
+        Transform { position: vec3(-12, 2.5, -12), scale: vec3(1.5, 5, 1.5) }
+        Mesh { primitive: "cube", color: rgb(0.35, 0.38, 0.45) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity PillarB {
+        Transform { position: vec3(12, 2.5, -12), scale: vec3(1.5, 5, 1.5) }
+        Mesh { primitive: "cube", color: rgb(0.35, 0.38, 0.45) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Player {
+        Transform { position: vec3(0, 0.9, 0), scale: vec3(0.8, 1.8, 0.8) }
+        Rigidbody { type: "dynamic", mass: 80.0, restitution: 0.0, friction: 0.9, damping: 0.0 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Weapon {
+        Transform { position: vec3(0, 0, 0), scale: vec3(0.06, 0.06, 0.22) }
+        Mesh { primitive: "cube", color: rgb(0.34, 0.37, 0.44) }
+    }
+
+    entity WeaponBarrel {
+        Transform { position: vec3(0, 0, 0), scale: vec3(0.035, 0.035, 0.18) }
+        Mesh { primitive: "cube", color: rgb(0.12, 0.14, 0.18) }
+    }
+}
+
+var yaw = 0.0
+var pitch = 0.0
+var health = 100.0
+var ammo = 30
+var reserve = 120
+var score = 0
+var wave = 0
+var paused = true
+var gameOver = false
+var fireCooldown = 0.0
+var hitMarker = 0.0
+var message = ""
+var messageTimer = 0.0
+var waveDelay = 0.0
+var betweenWaves = false
+var mouseLockFrames = 0
+
+fn set_message(text, duration) {
+    message = text
+    messageTimer = duration
+}
+
+fn spawn_spark(pos, size) {
+    let spark = spawn("Spark")
+    let t = spark.get("Transform")
+    t.position = pos
+    t.scale = vec3(0.09 * size, 0.09 * size, 0.09 * size)
+}
+
+fn place_weapon(eye, forward, right) {
+    let player = find("Player")
+    var blocked = false
+    if player != nil {
+        let wallHit = physics.raycast(eye, forward, 1.45, player)
+        if wallHit.hit { blocked = true }
+    }
+
+    let weapon = find("Weapon")
+    if weapon != nil {
+        let wt = weapon.get("Transform")
+        let bob = sin(time.elapsed * 9.0) * 0.012
+        wt.position = eye + forward * 0.95 + right * 0.32 - vec3(0.0, 0.22 + bob, 0.0)
+        wt.rotation = vec3(-pitch, yaw + 180.0, 0.0)
+        weapon.get("Mesh").visible = !blocked
+    }
+
+    let barrel = find("WeaponBarrel")
+    if barrel != nil {
+        let bt = barrel.get("Transform")
+        let bob = sin(time.elapsed * 9.0) * 0.012
+        bt.position = eye + forward * 1.20 + right * 0.32 - vec3(0.0, 0.20 + bob, 0.0)
+        bt.rotation = vec3(-pitch, yaw + 180.0, 0.0)
+        barrel.get("Mesh").visible = !blocked
+    }
+}
+
+fn spawn_enemy() {
+    let enemy = spawn("Enemy")
+    let t = enemy.get("Transform")
+    let angle = random(0, 6.283185)
+    let radius = random(14.0, 18.0)
+    t.position = vec3(cos(angle) * radius, 0.9, sin(angle) * radius)
+}
+
+fn begin_wave() {
+    wave += 1
+    waveDelay = 0.0
+    betweenWaves = false
+    let count = 2 + wave * 2
+    for i in 0..count-1 {
+        spawn_enemy()
+    }
+    set_message("WAVE " + wave, 2.0)
+    hud.wave(wave)
+}
+
+fn reload() {
+    let need = 30 - ammo
+    if need <= 0 {
+        set_message("MAGAZINE FULL", 1.0)
+        return
+    }
+    let take = min(need, reserve)
+    if take <= 0 {
+        set_message("NO RESERVE AMMO", 1.2)
+        return
+    }
+    ammo += take
+    reserve -= take
+    set_message("RELOADED", 0.8)
+}
+
+fn shoot(eye, forward, player) {
+    if fireCooldown > 0.0 { return }
+    if ammo <= 0 {
+        fireCooldown = 0.35
+        set_message("NO AMMO - PRESS R", 1.2)
+        return
+    }
+
+    ammo -= 1
+    fireCooldown = 0.11
+    hitMarker = 0.0
+
+    let muzzleRight = vec3(cos(radians(yaw)), 0.0, -sin(radians(yaw)))
+    spawn_spark(eye + forward * 1.34 + muzzleRight * 0.32 - vec3(0.0, 0.20, 0.0), 0.55)
+
+    let hit = physics.raycast(eye, forward, 120.0, player)
+    if !hit.hit { return }
+
+    if hit.entity.has("Enemy") {
+        let enemy = hit.entity
+        let et = enemy.get("Transform")
+        let enemyHealth = enemy.get("Health")
+        let headshot = hit.point.y > et.position.y + 0.65
+        var damage = 40
+        if headshot { damage = 100 }
+
+        enemyHealth.hp -= damage
+        hitMarker = 0.18
+
+        if enemyHealth.hp <= 0 {
+            spawn_spark(hit.point, 1.8)
+            enemy.destroy()
+            if headshot {
+                score += 150
+                set_message("HEADSHOT", 1.0)
+            } else {
+                score += 100
+            }
+        } else {
+            spawn_spark(hit.point, 0.8)
+            if headshot { set_message("HEADSHOT", 1.0) }
+        }
+    } else {
+        spawn_spark(hit.point, 0.45)
+    }
+}
+
+fn new_game(autoStart) {
+    load_scene("Arena")
+    health = 100.0
+    ammo = 30
+    reserve = 120
+    score = 0
+    wave = 0
+    yaw = 0.0
+    pitch = 0.0
+    fireCooldown = 0.0
+    hitMarker = 0.0
+    gameOver = false
+    betweenWaves = false
+    waveDelay = 0.0
+    messageTimer = 0.0
+    paused = !autoStart
+    mouseLockFrames = 10
+    fireCooldown = 0.15
+    input.mouse_capture(autoStart)
+
+    let weapon = find("Weapon")
+    if weapon != nil {
+        let wt = weapon.get("Transform")
+        wt.position = vec3(0.32, 1.23, -0.95)
+        wt.rotation = vec3(0.0, 180.0, 0.0)
+    }
+    let barrel = find("WeaponBarrel")
+    if barrel != nil {
+        let bt = barrel.get("Transform")
+        bt.position = vec3(0.32, 1.25, -1.20)
+        bt.rotation = vec3(0.0, 180.0, 0.0)
+    }
+
+    hud.show(true)
+    hud.crosshair(true)
+    hud.health(health, 100)
+    hud.ammo(ammo, reserve)
+    hud.score(score)
+    hud.wave(wave)
+
+    if autoStart {
+        begin_wave()
+    } else {
+        message = "CLICK TO PLAY"
+    }
+}
+
+on start {
+    new_game(false)
+}
+
+on key("R") {
+    if gameOver {
+        new_game(true)
+    } else if !paused {
+        reload()
+    }
+}
+
+on key("Escape") {
+    if gameOver { return }
+    paused = !paused
+    input.mouse_capture(!paused)
+    if paused {
+        message = "PAUSED - CLICK TO RESUME"
+        messageTimer = 0.0
+    } else {
+        message = ""
+        messageTimer = 0.0
+        mouseLockFrames = 10
+        fireCooldown = 0.15
+    }
+}
+
+on update(dt) {
+    if messageTimer > 0.0 {
+        messageTimer -= dt
+        if messageTimer <= 0.0 && !paused && !gameOver {
+            message = ""
+        }
+    }
+    if hitMarker > 0.0 {
+        hitMarker -= dt
+        if hitMarker < 0.0 { hitMarker = 0.0 }
+    }
+    if fireCooldown > 0.0 {
+        fireCooldown -= dt
+        if fireCooldown < 0.0 { fireCooldown = 0.0 }
+    }
+    if mouseLockFrames > 0 {
+        mouseLockFrames -= 1
+    }
+
+    hud.health(health, 100)
+    hud.ammo(ammo, reserve)
+    hud.score(score)
+    hud.wave(wave)
+    hud.message(message)
+    hud.hitmarker(hitMarker)
+
+    if gameOver { return }
+
+    let player = find("Player")
+    if player == nil { return }
+    let pt = player.get("Transform")
+    let rb = player.get("Rigidbody")
+    let eye = pt.position + vec3(0, 0.55, 0)
+
+    // --- mouse look -------------------------------------------------------
+    let dx = clamp(input.mouse_dx(), -80.0, 80.0)
+    let dy = clamp(input.mouse_dy(), -80.0, 80.0)
+    if !paused && mouseLockFrames <= 0 {
+        yaw -= dx * 0.115
+        pitch -= dy * 0.115
+        pitch = clamp(pitch, -85.0, 85.0)
+    }
+
+    let yawRad = radians(yaw)
+    let pitchRad = radians(pitch)
+    let forward = vec3(-sin(yawRad) * cos(pitchRad), sin(pitchRad), -cos(yawRad) * cos(pitchRad))
+    let right = vec3(cos(yawRad), 0.0, -sin(yawRad))
+    let flatForward = vec3(-sin(yawRad), 0.0, -cos(yawRad))
+
+    if paused {
+        if input.mouse_pressed("Left") {
+            paused = false
+            input.mouse_capture(true)
+            mouseLockFrames = 10
+            fireCooldown = 0.15
+            if wave == 0 {
+                begin_wave()
+            } else {
+                message = ""
+            }
+        } else {
+            camera.move_to(eye)
+            camera.look_at(eye + forward)
+            place_weapon(eye, forward, right)
+            return
+        }
+    }
+
+    // --- movement ---------------------------------------------------------
+    var move = vec3(0, 0, 0)
+    if input.key("W") { move += flatForward }
+    if input.key("S") { move -= flatForward }
+    if input.key("D") { move += right }
+    if input.key("A") { move -= right }
+
+    var speed = 7.0
+    if input.key("Shift") { speed = 10.0 }
+    if length(move) > 0.0 {
+        move = normalize(move) * speed
+    }
+
+    rb.velocity.x = move.x
+    rb.velocity.z = move.z
+
+    let groundHit = physics.raycast(pt.position, vec3(0, -1, 0), 1.08, player)
+    if input.pressed("Space") && groundHit.hit {
+        rb.velocity.y = 6.5
+    }
+
+    // --- shooting ---------------------------------------------------------
+    if input.mouse_down("Left") {
+        shoot(eye, forward, player)
+    }
+
+    // --- camera and viewmodel --------------------------------------------
+    camera.move_to(eye)
+    camera.look_at(eye + forward)
+    place_weapon(eye, forward, right)
+
+    // --- enemies ----------------------------------------------------------
+    for enemy in find_all("Enemy") {
+        let et = enemy.get("Transform")
+        let erb = enemy.get("Rigidbody")
+        let ai = enemy.get("Enemy")
+        let pos = et.position
+        let toPlayer = pt.position - pos
+        let dist = length(toPlayer)
+
+        if ai.attackTimer > 0.0 {
+            ai.attackTimer -= dt
+        }
+        if ai.avoidTimer > 0.0 {
+            ai.avoidTimer -= dt
+        }
+
+        var desired = vec3(0.0, 0.0, 0.0)
+        if dist > 0.001 {
+            desired = normalize(toPlayer)
+        }
+
+        let feetY = pos.y - 0.9
+        let probe = pos + vec3(0.0, 0.20, 0.0)
+        let ahead = physics.raycast(probe, desired, 2.6, enemy)
+        let groundCheck = physics.raycast(pos, vec3(0, -1, 0), 1.06, enemy)
+        let grounded = groundCheck.hit
+
+        var aheadBlocked = ahead.hit
+        if ahead.hit && ahead.entity == player {
+            aheadBlocked = false
+        }
+
+        var moveDir = desired
+        if aheadBlocked && dist > ai.attackRange {
+            // Низкое препятствие: пробуем перепрыгнуть.
+            if grounded {
+                let front = pos + desired * 1.30
+                let topHit = physics.raycast(
+                    vec3(front.x, pos.y + 2.8, front.z),
+                    vec3(0, -1, 0), 5.0, enemy)
+                if topHit.hit {
+                    let obstacleTop = topHit.point.y
+                    if obstacleTop > feetY + 0.15 && obstacleTop <= feetY + 1.30 {
+                        erb.velocity.y = 7.2
+                    }
+                }
+            }
+
+            // Обход: пробуем вперёд-вправо и вперёд-влево, выбираем свободнее.
+            let side = vec3(-desired.z, 0.0, desired.x)
+            let rightDir = normalize(desired * 0.6 + side * 0.8)
+            let leftDir = normalize(desired * 0.6 - side * 0.8)
+            let rightHit = physics.raycast(probe, rightDir, 2.4, enemy)
+            let leftHit = physics.raycast(probe, leftDir, 2.4, enemy)
+
+            var rightClear = 2.4
+            var leftClear = 2.4
+            if rightHit.hit { rightClear = rightHit.distance }
+            if leftHit.hit { leftClear = leftHit.distance }
+
+            // Держим выбранную сторону 0.7 секунды, чтобы не дёргаться.
+            if ai.avoidTimer <= 0.0 {
+                if rightClear >= leftClear { ai.avoidSign = 1.0 }
+                else { ai.avoidSign = -1.0 }
+                ai.avoidTimer = 0.7
+            }
+
+            if ai.avoidSign > 0.0 { moveDir = rightDir }
+            else { moveDir = leftDir }
+
+            if rightClear < 0.75 && leftClear < 0.75 {
+                moveDir = -desired
+            }
+        } else {
+            ai.avoidTimer = 0.0
+        }
+
+        if dist > ai.attackRange {
+            erb.velocity.x = moveDir.x * ai.speed
+            erb.velocity.z = moveDir.z * ai.speed
+        } else {
+            erb.velocity.x = 0.0
+            erb.velocity.z = 0.0
+            if ai.attackTimer <= 0.0 {
+                ai.attackTimer = 0.75
+                health -= ai.damage
+                if health <= 0.0 {
+                    health = 0.0
+                    gameOver = true
+                    input.mouse_capture(false)
+                    message = "GAME OVER - PRESS R TO RESTART"
+                    messageTimer = 0.0
+                }
+            }
+        }
+
+        et.look_at(eye)
+        if et.position.y < -10.0 {
+            enemy.destroy()
+        }
+    }
+
+    // --- hit sparks -------------------------------------------------------
+    for spark in find_all("Spark") {
+        let fx = spark.get("FX")
+        fx.life -= dt
+        if fx.life <= 0.0 {
+            spark.destroy()
+        }
+    }
+
+    // --- waves ------------------------------------------------------------
+    if !gameOver && find_all("Enemy").length == 0 {
+        if !betweenWaves {
+            betweenWaves = true
+            waveDelay = 3.0
+            let bonus = 50 * wave
+            score += bonus
+            set_message("WAVE CLEARED +" + bonus, 2.5)
+        } else {
+            waveDelay -= dt
+            if waveDelay <= 0.0 {
+                begin_wave()
+            }
+        }
+    }
+}

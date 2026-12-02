@@ -1,0 +1,105 @@
+// AETHRYN: физическая песочница.
+// Space — создать шар, R — перезапустить сцену.
+// Headless-проверка: aethryn run examples/physics_playground.ae --headless --frames 120
+
+app "Aethryn Physics Playground"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    clear_color: rgb(0.055, 0.07, 0.11)
+    ambient: 0.26
+    gravity: vec3(0, -9.81, 0)
+}
+
+prefab Ball {
+    Transform { position: vec3(0, 6, 0) }
+    Mesh { primitive: "sphere", color: rgb(0.25, 0.75, 1.0) }
+    Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.55, friction: 0.4 }
+    Collider { shape: "sphere", radius: 0.5 }
+}
+
+scene Main {
+    camera: Camera {
+        position: vec3(0, 8, 16)
+        look_at: vec3(0, 2, 0)
+        fov: 55
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.4, -1.0, -0.2)
+        color: rgb(1.0, 0.96, 0.88)
+        intensity: 1.05
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(30, 1, 30) }
+        Mesh { primitive: "cube", color: rgb(0.17, 0.22, 0.19) }
+        Rigidbody { type: "static", friction: 0.8 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallLeft {
+        Transform { position: vec3(-8, 1, 0), scale: vec3(1, 2, 18) }
+        Mesh { primitive: "cube", color: rgb(0.24, 0.28, 0.34) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity WallRight {
+        Transform { position: vec3(8, 1, 0), scale: vec3(1, 2, 18) }
+        Mesh { primitive: "cube", color: rgb(0.24, 0.28, 0.34) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Ball1 {
+        Transform { position: vec3(-2, 9, 0) }
+        Mesh { primitive: "sphere", color: rgb(0.95, 0.45, 0.25) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.6 }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+
+    entity Ball2 {
+        Transform { position: vec3(0, 13, 0) }
+        Mesh { primitive: "sphere", color: rgb(0.35, 0.95, 0.55) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.6 }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+
+    entity Ball3 {
+        Transform { position: vec3(2, 17, 0) }
+        Mesh { primitive: "sphere", color: rgb(0.95, 0.85, 0.25) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.6 }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+}
+
+on start {
+    print("Physics playground: Space — новый шар, R — перезагрузка сцены.")
+}
+
+on update(dt) {
+    camera.orbit(vec3(0, 1.5, 0), time.elapsed * 14.0, 15.0, 7.0)
+
+    for ball in find_all("Ball") {
+        let t = ball.get("Transform")
+        if t.position.y < -20 {
+            ball.destroy()
+        }
+    }
+}
+
+on key("Space") {
+    let ball = spawn("Ball")
+    let t = ball.get("Transform")
+    let x = random(-5.5, 5.5)
+    let z = random(-5.5, 5.5)
+    t.position = vec3(x, 12, z)
+    ball.get("Rigidbody").set_velocity(vec3(random(-1.5, 1.5), 1.0, random(-1.5, 1.5)))
+    print("spawned ball at ", x, ", ", z)
+}
+
+on key("R") {
+    load_scene("Main")
+    print("scene reloaded")
+}

@@ -1,0 +1,16 @@
+# AETHRYN sample asset: low-poly pyramid
+# Units: meters, Y-up. The base is at y = 0, apex at y = 2.
+
+v -1.0 0.0 -1.0
+v  1.0 0.0 -1.0
+v  1.0 0.0  1.0
+v -1.0 0.0  1.0
+v  0.0 2.0  0.0
+
+# base (faces down)
+f 1 2 3 4
+# sides (outward winding)
+f 2 1 5
+f 3 2 5
+f 4 3 5
+f 1 4 5

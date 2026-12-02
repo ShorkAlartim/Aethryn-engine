@@ -1,0 +1,162 @@
+{
+  "AETHRYN: scene": {
+    "prefix": "scene",
+    "body": [
+      "scene ${1:Main} {",
+      "\tcamera: Camera {",
+      "\t\tposition: vec3(0, 4, 9)",
+      "\t\tlook_at: vec3(0, 1, 0)",
+      "\t\tfov: 60",
+      "\t}",
+      "",
+      "\tlight: DirectionalLight {",
+      "\t\tdirection: vec3(-0.5, -1.0, -0.3)",
+      "\t\tcolor: rgb(1.0, 0.95, 0.85)",
+      "\t\tintensity: 1.0",
+      "\t}",
+      "",
+      "\tentity ${2:Ground} {",
+      "\t\tTransform { position: vec3(0, -0.5, 0), scale: vec3(20, 1, 20) }",
+      "\t\tMesh { primitive: \"cube\", color: rgb(0.2, 0.3, 0.2) }",
+      "\t\tCollider { shape: \"box\", size: vec3(1, 1, 1) }",
+      "\t}",
+      "}",
+      "$0"
+    ],
+    "description": "Сцена с камерой, светом и землёй"
+  },
+  "AETHRYN: entity": {
+    "prefix": "entity",
+    "body": [
+      "entity ${1:Player} {",
+      "\tTransform { position: vec3(0, 1, 0) }",
+      "\tMesh { primitive: \"cube\", color: rgb(0.2, 0.8, 1.0) }",
+      "\tRigidbody { type: \"dynamic\", mass: 1.0 }",
+      "\tCollider { shape: \"box\", size: vec3(1, 1, 1) }",
+      "}",
+      "$0"
+    ],
+    "description": "Сущность с трансформом, мешем, физикой и коллайдером"
+  },
+  "AETHRYN: prefab": {
+    "prefix": "prefab",
+    "body": [
+      "prefab ${1:Bullet} {",
+      "\tTransform { position: vec3(0, 0, 0), scale: vec3(0.25, 0.25, 0.25) }",
+      "\tMesh { primitive: \"sphere\", color: rgb(1.0, 0.8, 0.2) }",
+      "\tRigidbody { type: \"dynamic\", mass: 0.2, gravity: false }",
+      "\tCollider { shape: \"sphere\", radius: 0.5, trigger: true }",
+      "}",
+      "$0"
+    ],
+    "description": "Префаб для spawn()"
+  },
+  "AETHRYN: component": {
+    "prefix": "component",
+    "body": [
+      "component ${1:Health} {",
+      "\t${2:hp}: 100",
+      "\t${3:max}: 100",
+      "}",
+      "$0"
+    ],
+    "description": "Пользовательский компонент"
+  },
+  "AETHRYN: config": {
+    "prefix": "config",
+    "body": [
+      "config {",
+      "\twidth: 1280",
+      "\theight: 720",
+      "\tvsync: true",
+      "\tclear_color: rgb(0.07, 0.09, 0.14)",
+      "\tgravity: vec3(0, -9.81, 0)",
+      "\tambient: 0.30",
+      "}",
+      "$0"
+    ],
+    "description": "Настройки окна и мира"
+  },
+  "AETHRYN: on start": {
+    "prefix": "onstart",
+    "body": [
+      "on start {",
+      "\tprint(\"${1:game started}\")",
+      "}",
+      "$0"
+    ],
+    "description": "Обработчик старта"
+  },
+  "AETHRYN: on update": {
+    "prefix": "onupdate",
+    "body": [
+      "on update(dt) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Обработчик каждого фиксированного шага"
+  },
+  "AETHRYN: on key": {
+    "prefix": "onkey",
+    "body": [
+      "on key(\"${1:Space}\") {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Обработчик нажатия клавиши"
+  },
+  "AETHRYN: on collision": {
+    "prefix": "oncollision",
+    "body": [
+      "on collision(${1:a}, ${2:b}) {",
+      "\tprint(\"collision: \", ${1:a}.name, \" <-> \", ${2:b}.name)",
+      "}",
+      "$0"
+    ],
+    "description": "Обработчик обычного столкновения"
+  },
+  "AETHRYN: on trigger": {
+    "prefix": "ontrigger",
+    "body": [
+      "on trigger(${1:a}, ${2:b}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Обработчик входа в trigger"
+  },
+  "AETHRYN: function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:arg}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Функция"
+  },
+  "AETHRYN: WASD movement": {
+    "prefix": "wasd",
+    "body": [
+      "let player = find(\"${1:Player}\")",
+      "if player == nil { return }",
+      "let rb = player.get(\"Rigidbody\")",
+      "rb.velocity.x = 0",
+      "rb.velocity.z = 0",
+      "if input.key(\"W\") { rb.velocity.z = -${2:6.0} }",
+      "if input.key(\"S\") { rb.velocity.z = ${2:6.0} }",
+      "if input.key(\"A\") { rb.velocity.x = -${2:6.0} }",
+      "if input.key(\"D\") { rb.velocity.x = ${2:6.0} }",
+      "if input.pressed(\"Space\") { rb.apply_impulse(vec3(0, ${3:5.0}, 0)) }",
+      "$0"
+    ],
+    "description": "Готовое управление WASD + прыжок"
+  },
+  "AETHRYN: spawn": {
+    "prefix": "spawn",
+    "body": [
+      "let ${1:obj} = spawn(\"${2:Bullet}\")",
+      "${1:obj}.get(\"Transform\").position = vec3(${3:0}, ${4:2}, ${5:0})",
+      "$0"
+    ],
+    "description": "Создать сущность из префаба"
+  }
+}

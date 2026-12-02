@@ -1,0 +1,80 @@
+// AETHRYN: триггеры и события столкновений.
+// Войдите сферой в зелёную зону (WASD), чтобы увидеть события в консоли.
+
+app "Aethryn Triggers"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    clear_color: rgb(0.06, 0.07, 0.11)
+    ambient: 0.30
+}
+
+scene Main {
+    camera: Camera {
+        position: vec3(0, 7, 12)
+        look_at: vec3(0, 1, 0)
+        fov: 55
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.4, -1.0, -0.3)
+        color: rgb(1.0, 0.95, 0.85)
+        intensity: 1.0
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(24, 1, 24) }
+        Mesh { primitive: "cube", color: rgb(0.16, 0.21, 0.18) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Player {
+        Transform { position: vec3(-4, 1, 0) }
+        Mesh { primitive: "sphere", color: rgb(0.20, 0.75, 1.0) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.1, friction: 0.8 }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+
+    entity Zone {
+        Transform { position: vec3(3, 1.5, 0), scale: vec3(3, 3, 3) }
+        Mesh { primitive: "cube", color: rgb(0.20, 0.55, 0.30) }
+        Collider { shape: "box", size: vec3(1, 1, 1), trigger: true }
+    }
+}
+
+on start {
+    print("Trigger demo: WASD — двигать сферу. События появятся при входе в зону.")
+}
+
+on update(dt) {
+    let player = find("Player")
+    if player == nil { return }
+    let rb = player.get("Rigidbody")
+    rb.velocity.x = 0
+    rb.velocity.z = 0
+    if input.key("W") { rb.velocity.z = -5.0 }
+    if input.key("S") { rb.velocity.z = 5.0 }
+    if input.key("A") { rb.velocity.x = -5.0 }
+    if input.key("D") { rb.velocity.x = 5.0 }
+    if input.pressed("Space") { rb.apply_impulse(vec3(0, 4.5, 0)) }
+}
+
+on trigger(a, b) {
+    print("trigger: ", a.name, " <-> ", b.name)
+    if a.name == "Zone" { a.get("Mesh").set_color(rgb(0.25, 1.0, 0.45)) }
+    if b.name == "Zone" { b.get("Mesh").set_color(rgb(0.25, 1.0, 0.45)) }
+    emit("zone_enter", a, b)
+}
+
+on event("zone_enter", first, second) {
+    print("custom event zone_enter received for ", first.name, " and ", second.name)
+}
+
+on collision(a, b) {
+    // Сюда попадают обычные (не trigger) столкновения.
+    if a.name == "Player" || b.name == "Player" {
+        print("collision: ", a.name, " <-> ", b.name)
+    }
+}

@@ -1,0 +1,149 @@
+{
+  "name": "aethryn",
+  "displayName": "AETHRYN",
+  "description": "Поддержка языка AETHRYN (.ae): подсветка, сниппеты, запуск и сборка игр.",
+  "version": "0.1.0",
+  "publisher": "aethryn",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Other"
+  ],
+  "keywords": [
+    "aethryn",
+    "game engine",
+    "gamedev",
+    "3d"
+  ],
+  "activationEvents": [
+    "onLanguage:aethryn",
+    "onCommand:aethryn.run",
+    "onCommand:aethryn.check",
+    "onCommand:aethryn.build"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "aethryn",
+        "aliases": [
+          "AETHRYN",
+          "aethryn"
+        ],
+        "extensions": [
+          ".ae"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "aethryn",
+        "scopeName": "source.aethryn",
+        "path": "./syntaxes/aethryn.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "aethryn",
+        "path": "./snippets/aethryn.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "aethryn.run",
+        "title": "Запустить игру",
+        "category": "AETHRYN",
+        "icon": "$(play)"
+      },
+      {
+        "command": "aethryn.check",
+        "title": "Проверить скрипт",
+        "category": "AETHRYN",
+        "icon": "$(check)"
+      },
+      {
+        "command": "aethryn.build",
+        "title": "Собрать standalone-приложение",
+        "category": "AETHRYN",
+        "icon": "$(package)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "aethryn.run",
+          "when": "resourceExtname == .ae",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "aethryn.run",
+          "when": "editorLangId == aethryn"
+        },
+        {
+          "command": "aethryn.check",
+          "when": "editorLangId == aethryn"
+        },
+        {
+          "command": "aethryn.build",
+          "when": "editorLangId == aethryn"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "AETHRYN",
+      "properties": {
+        "aethryn.executable": {
+          "type": "string",
+          "default": "",
+          "description": "Путь к aethryn. Пусто — автоопределение: build/aethryn в рабочей папке, затем aethryn из PATH."
+        },
+        "aethryn.extraRunArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Дополнительные аргументы для команды aethryn run."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "aethryn",
+        "required": [
+          "command",
+          "file"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "run",
+              "check",
+              "build"
+            ],
+            "description": "Команда AETHRYN."
+          },
+          "file": {
+            "type": "string",
+            "description": "Путь к .ae-файлу."
+          },
+          "output": {
+            "type": "string",
+            "description": "Путь к результату для команды build."
+          }
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "package": "npx @vscode/vsce package"
+  }
+}

@@ -1,0 +1,67 @@
+// AETHRYN: префабы, массивы и удаление сущностей.
+// Space — создать кирпич.
+
+app "Aethryn Prefab Spawner"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    clear_color: rgb(0.055, 0.075, 0.12)
+    ambient: 0.28
+}
+
+prefab Brick {
+    Transform { position: vec3(0, 8, 0), scale: vec3(1.4, 0.6, 0.9) }
+    Mesh { primitive: "cube", color: rgb(0.95, 0.55, 0.20) }
+    Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.25, friction: 0.7 }
+    Collider { shape: "box", size: vec3(1, 1, 1) }
+}
+
+scene Main {
+    camera: Camera {
+        position: vec3(0, 8, 14)
+        look_at: vec3(0, 2, 0)
+        fov: 55
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.5, -1.0, -0.25)
+        color: rgb(1.0, 0.95, 0.85)
+        intensity: 1.0
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(26, 1, 26) }
+        Mesh { primitive: "cube", color: rgb(0.16, 0.21, 0.18) }
+        Rigidbody { type: "static", friction: 0.9 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+}
+
+on start {
+    for i in 0..4 {
+        let brick = spawn("Brick")
+        brick.get("Transform").position = vec3(-3.2 + i * 1.6, 6.0 + i * 0.7, 0)
+    }
+    print("Space — добавить кирпич. Всего кирпичей: ", find_all("Brick").length)
+}
+
+on key("Space") {
+    let brick = spawn("Brick")
+    let t = brick.get("Transform")
+    t.position = vec3(random(-4, 4), 10, random(-3, 3))
+    brick.get("Rigidbody").set_velocity(vec3(random(-2, 2), 1, random(-2, 2)))
+    print("bricks: ", find_all("Brick").length)
+}
+
+on update(dt) {
+    camera.orbit(vec3(0, 2, 0), time.elapsed * 10.0, 15.0, 7.0)
+
+    for brick in find_all("Brick") {
+        let t = brick.get("Transform")
+        if t.position.y < -15 {
+            brick.destroy()
+        }
+    }
+}

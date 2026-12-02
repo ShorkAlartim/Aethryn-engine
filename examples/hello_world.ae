@@ -1,0 +1,57 @@
+// AETHRYN: минимальная 3D-сцена.
+// Запуск: aethryn run examples/hello_world.ae
+
+app "Aethryn Hello World"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    clear_color: rgb(0.07, 0.09, 0.14)
+    ambient: 0.32
+}
+
+scene Main {
+    camera: Camera {
+        position: vec3(0, 4, 9)
+        look_at: vec3(0, 1, 0)
+        fov: 60
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.5, -1.0, -0.35)
+        color: rgb(1.0, 0.95, 0.85)
+        intensity: 1.0
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(18, 1, 18) }
+        Mesh { primitive: "cube", color: rgb(0.18, 0.24, 0.20) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Cube {
+        Transform { position: vec3(0, 1.5, 0) }
+        Mesh { primitive: "cube", color: rgb(0.20, 0.78, 1.0) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.2 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Sphere {
+        Transform { position: vec3(2.2, 0.5, 0.5), scale: vec3(1, 1, 1) }
+        Mesh { primitive: "sphere", color: rgb(1.0, 0.55, 0.25) }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+}
+
+on start {
+    print("AETHRYN hello world")
+    print("WASD/пробел не нужны: куб вращается сам, сфера стоит на месте.")
+}
+
+on update(dt) {
+    let cube = find("Cube")
+    if cube != nil {
+        cube.get("Transform").rotate(vec3(0, 55 * dt, 0))
+    }
+}

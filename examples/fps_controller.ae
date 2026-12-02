@@ -1,0 +1,76 @@
+// AETHRYN: управление персонажем от третьего лица.
+// WASD — движение, Space — прыжок.
+
+app "Aethryn Controller"
+
+config {
+    width: 1280
+    height: 720
+    vsync: true
+    clear_color: rgb(0.06, 0.08, 0.13)
+    ambient: 0.30
+    gravity: vec3(0, -12.0, 0)
+}
+
+scene Main {
+    camera: Camera {
+        position: vec3(0, 5, 10)
+        look_at: vec3(0, 1, 0)
+        fov: 60
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.55, -1.0, -0.3)
+        color: rgb(1.0, 0.94, 0.82)
+        intensity: 1.1
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(40, 1, 40) }
+        Mesh { primitive: "cube", color: rgb(0.16, 0.21, 0.18) }
+        Rigidbody { type: "static", friction: 0.9 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Player {
+        Transform { position: vec3(0, 2, 0) }
+        Mesh { primitive: "cube", color: rgb(0.20, 0.80, 1.0) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.0, friction: 0.9 }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Beacon {
+        Transform { position: vec3(-6, 1.5, -6) }
+        Mesh { primitive: "cylinder", color: rgb(1.0, 0.55, 0.25) }
+        Collider { shape: "box", size: vec3(1, 3, 1) }
+    }
+
+    entity Platform {
+        Transform { position: vec3(6, 1.0, -4), scale: vec3(4, 0.5, 4) }
+        Mesh { primitive: "cube", color: rgb(0.30, 0.35, 0.45) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+}
+
+on start {
+    print("WASD — движение, Space — прыжок.")
+}
+
+on update(dt) {
+    let player = find("Player")
+    if player == nil { return }
+
+    let t = player.get("Transform")
+    let rb = player.get("Rigidbody")
+
+    rb.velocity.x = 0
+    rb.velocity.z = 0
+    if input.key("W") { rb.velocity.z = -7.0 }
+    if input.key("S") { rb.velocity.z = 7.0 }
+    if input.key("A") { rb.velocity.x = -7.0 }
+    if input.key("D") { rb.velocity.x = 7.0 }
+    if input.pressed("Space") { rb.apply_impulse(vec3(0, 7.0, 0)) }
+
+    camera.move_to(t.position + vec3(0, 5.5, 10.0))
+    camera.look_at(t.position + vec3(0, 1.2, 0))
+}

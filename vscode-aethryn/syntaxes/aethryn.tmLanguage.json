@@ -1,0 +1,168 @@
+{
+  "name": "AETHRYN",
+  "scopeName": "source.aethryn",
+  "fileTypes": ["ae"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#events" },
+    { "include": "#functions" },
+    { "include": "#modules" },
+    { "include": "#types" },
+    { "include": "#keywords" },
+    { "include": "#properties" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.aethryn",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.aethryn",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.aethryn",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.aethryn",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.aethryn",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.aethryn",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.aethryn",
+          "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
+    },
+    "events": {
+      "patterns": [
+        {
+          "match": "\\b(on)\\s+(start|update|key|collision|trigger|event|quit)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.aethryn" },
+            "2": { "name": "entity.name.function.aethryn" }
+          }
+        },
+        {
+          "match": "\\b(on)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.aethryn" },
+            "2": { "name": "entity.name.function.aethryn" }
+          }
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.aethryn" },
+            "2": { "name": "entity.name.function.aethryn" }
+          }
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "name": "entity.name.function.call.aethryn"
+        }
+      ]
+    },
+    "modules": {
+      "patterns": [
+        {
+          "match": "\\b(input|camera|time|world|physics|math|engine)(?=\\s*\\.)",
+          "name": "variable.language.aethryn"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "match": "\\b(Transform|Rigidbody|Collider|Mesh|Camera|DirectionalLight)\\b",
+          "name": "support.class.aethryn"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(if|else|while|for|in|return|break|continue)\\b",
+          "name": "keyword.control.aethryn"
+        },
+        {
+          "match": "\\b(app|config|scene|entity|prefab|component|fn|on|let|var|const)\\b",
+          "name": "keyword.declaration.aethryn"
+        },
+        {
+          "match": "\\b(true|false|nil)\\b",
+          "name": "constant.language.aethryn"
+        },
+        {
+          "match": "\\b(and|or|not)\\b",
+          "name": "keyword.operator.logical.aethryn"
+        }
+      ]
+    },
+    "properties": {
+      "patterns": [
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*:)",
+          "name": "variable.other.property.aethryn"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "(==|!=|<=|>=|&&|\\|\\||\\.\\.<|\\.\\.|\\+=|-=|\\*=|/=|%=|[-+*/%<>=!])",
+          "name": "keyword.operator.aethryn"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "match": "[:;,]",
+          "name": "punctuation.separator.aethryn"
+        },
+        {
+          "match": "\\.(?!\\.)",
+          "name": "punctuation.accessor.aethryn"
+        },
+        {
+          "match": "[{}\\[\\]()]",
+          "name": "punctuation.section.aethryn"
+        }
+      ]
+    }
+  }
+}

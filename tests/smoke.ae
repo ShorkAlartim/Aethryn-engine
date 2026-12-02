@@ -1,0 +1,92 @@
+// Headless smoke test: ECS, custom components, prefabs, physics and scripting.
+// Run: aethryn run tests/smoke.ae --headless --frames 60
+
+app "Aethryn Smoke Test"
+
+component Health {
+    hp: 100
+    max: 100
+}
+
+prefab Marker {
+    Transform { position: vec3(3, 1, 0) }
+    Mesh { primitive: "cube", color: rgb(0.9, 0.8, 0.3) }
+    Health { hp: 50 }
+}
+
+scene Test {
+    camera: Camera {
+        position: vec3(0, 3, 8)
+        look_at: vec3(0, 1, 0)
+    }
+
+    light: DirectionalLight {
+        direction: vec3(-0.5, -1.0, -0.3)
+        color: rgb(1.0, 0.95, 0.85)
+        intensity: 1.0
+    }
+
+    entity Ground {
+        Transform { position: vec3(0, -0.5, 0), scale: vec3(12, 1, 12) }
+        Mesh { primitive: "cube", color: rgb(0.2, 0.3, 0.2) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity Ball {
+        Transform { position: vec3(0, 3, 0) }
+        Mesh { primitive: "sphere", color: rgb(0.2, 0.8, 1.0) }
+        Rigidbody { type: "dynamic", mass: 1.0, restitution: 0.0 }
+        Collider { shape: "sphere", radius: 0.5 }
+    }
+}
+
+var frames = 0
+var sawCollision = false
+
+on start {
+    print("smoke: start")
+    assert(find("Ball") != nil, "Ball entity must exist")
+
+    let marker = spawn("Marker")
+    assert(marker.get("Health").hp == 50, "prefab component default must be applied")
+    marker.get("Health").hp = 25
+    assert(marker.get("Health").hp == 25, "custom component field assignment must work")
+
+    let ballTransform = find("Ball").get("Transform")
+    ballTransform.position = vec3(0, 4, 0)
+    assert(find("Ball").get("Transform").position.y == 4, "vec3 field assignment must work")
+
+    var sum = 0
+    for i in 0..4 {
+        sum += i
+    }
+    assert(sum == 10, "for range must be inclusive")
+
+    // Exercise module calls and object literals.
+    print("physics gravity: ", physics.gravity)
+    let probe = { name: "probe", value: 42 }
+    assert(probe["value"] == 42, "object literals must support indexing")
+}
+
+on collision(a, b) {
+    sawCollision = true
+    print("smoke: collision ", a.name, " <-> ", b.name)
+}
+
+on update(dt) {
+    frames += 1
+
+    if frames == 20 {
+        let ball = find("Ball")
+        let y = ball.get("Transform").position.y
+        print("smoke: ball y after 20 frames = ", y)
+        assert(y < 4.0, "ball must fall under gravity")
+    }
+
+    if frames >= 100 {
+        assert(sawCollision, "ball must collide with the ground")
+        print("smoke: frames = ", frames, ", collision = ", sawCollision)
+        print("smoke: OK")
+        quit()
+    }
+}
