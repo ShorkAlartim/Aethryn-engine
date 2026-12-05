@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "map_file": "map.obj",
+  "scale": 2.0,
+  "spawn": [0.0, -1.017754, 0.0],
+  "fall_limit": -37.5521,
+  "exclude_materials": [],
+  "exclude_objects": [],
+  "collision": {
+    "file": "map.colliders.json",
+    "auto_generate": false,
+    "obb_ratio_min": 0.97,
+    "obb_ratio_max": 1.03
+  }
+}

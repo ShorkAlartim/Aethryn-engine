@@ -8,8 +8,11 @@
 AethrynEngine-Setup-0.1.1.exe          — установщик для свежей установки
 Aethryn-engine-Windows-x64.zip         — полная portable-сборка 0.1.1
 Aethryn-engine-0.1.1-update.zip        — обновление 0.1.0 → 0.1.1 (34 файла)
-Aethryn-engine-0.1.1-source-update.zip — только изменённые исходники (132 файла)
 V0.1.1-source.patch                    — git-патч с теми же изменениями
+upload-files/                          — 137 файлов для репозитория
+upload-batches/                        — 100 + 36 для веб-загрузки
+release-upload/                        — файлы для GitHub Release
+repo-download/downloads/               — zip для скачивания из репозитория
 RELEASE_NOTES.md                       — текст для GitHub Release
 CHANGELOG.md                           — изменения по версиям
 RELEASE_LAYOUT.md                      — проверка раскладки и состояния GitHub
@@ -34,7 +37,7 @@ commit: подготовлен локально
 tag:    v0.1.1
 ```
 
-Коммит затрагивает только **132 обновлённых/новых файла**. Неизменённые
+Коммит затрагивает только **137 обновлённых/новых файлов**. Неизменённые
 файлы в diff не попадают.
 
 ## Как опубликовать
@@ -72,7 +75,6 @@ git push origin refs/tags/v0.1.1
 AethrynEngine-Setup-0.1.1.exe
 Aethryn-engine-Windows-x64.zip
 Aethryn-engine-0.1.1-update.zip
-Aethryn-engine-0.1.1-source-update.zip
 V0.1.1-source.patch
 SHA256SUMS.txt
 ```
@@ -105,34 +107,41 @@ DLL, пользовательские данные и неизменённые �
 ### Обновление исходников в GitHub
 
 ```text
-Aethryn-engine-0.1.1-source-update.zip
+upload-files/
 ```
 
-или:
+137 новых/изменённых файлов обычными файлами, без архивов.
+Инструкция: `UPLOAD_README.md`.
+
+Или один патч:
 
 ```text
 V0.1.1-source.patch
 ```
 
-`source-update.zip` содержит только новые и изменённые файлы относительно
-`main` (0.1.0). Неизменённые файлы не входят.
-
 ## Важно для установщика
 
-Установщик пытается скачать:
+Установщик больше не использует GitHub Releases. Он скачивает файл
+напрямую из репозитория:
 
 ```text
-https://github.com/ShorkAlartim/Aethryn-engine/releases/download/v0.1.1/Aethryn-engine-Windows-x64.zip
+https://raw.githubusercontent.com/ShorkAlartim/Aethryn-engine/v0.1.1/downloads/Aethryn-engine-Windows-x64.zip
+https://raw.githubusercontent.com/ShorkAlartim/Aethryn-engine/main/downloads/Aethryn-engine-Windows-x64.zip
 ```
 
-Поэтому asset должен называться **ровно**:
+Поэтому в репозитории должен лежать файл:
 
 ```text
-Aethryn-engine-Windows-x64.zip
+downloads/Aethryn-engine-Windows-x64.zip
 ```
 
-Пока релиз не опубликован, установщик ставит встроенную версию 0.1.1.
-После публикации релиза тот же установщик сможет скачивать движок с GitHub.
+Готовая папка для загрузки:
+
+```text
+repo-download/downloads/Aethryn-engine-Windows-x64.zip
+```
+
+Если файл не найден или нет сети, установщик ставит встроенную версию 0.1.1.
 
 ## Установка
 

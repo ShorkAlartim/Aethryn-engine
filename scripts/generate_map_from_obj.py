@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """Build the FPS scene from games/fps/map/map.obj.
 
-The OBJ is used as the visual map. Box-like objects become oriented box
-(OBB) colliders; all other shapes get an exact triangle-mesh collider built
-from their own geometry, so arbitrary sizes and proportions are supported.
-Visual geometry is split by material so each material keeps its colour.
-MAP_SCALE enlarges the whole map relative to the player.
+Map settings live in games/fps/map/map.json. Generated colliders are stored
+in games/fps/map/map.colliders.json and can be edited by hand when
+collision.auto_generate is false.
+
+Box-like objects become oriented box (OBB) colliders; all other shapes get
+an exact triangle-mesh collider built from their own geometry, so arbitrary
+sizes and proportions are supported. Visual geometry is split by material
+so each material keeps its colour.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAP_FILE = ROOT / "games" / "fps" / "map" / "map.obj"
+MAP_DIR = ROOT / "games" / "fps" / "map"
+MAP_FILE = MAP_DIR / "map.obj"
+MAP_CONFIG_FILE = MAP_DIR / "map.json"
+MAP_PARTS_FILE = MAP_DIR / "map_parts.ae"
+MAP_COLLIDERS_AE = MAP_DIR / "map_colliders.ae"
 PARTS_DIR = ROOT / "games" / "fps" / "assets" / "map_parts"
 GAME_FILE = ROOT / "games" / "fps" / "game.ae"
 
@@ -375,20 +383,223 @@ def write_collision_mesh(vertices, obj, index):
     return path
 
 
-def build_scene(vertices, materials, objects, faces):
-    parts = write_parts(vertices, materials, faces)
-    bounds = object_bounds(vertices, objects)
+def config_path(value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else MAP_DIR / path
 
+
+def load_map_config() -> dict:
+    config = {}
+    if MAP_CONFIG_FILE.exists():
+        config = json.loads(MAP_CONFIG_FILE.read_text(encoding="utf-8"))
+    config.setdefault("version", 1)
+    config.setdefault("map_file", "map.obj")
+    config.setdefault("scale", MAP_SCALE)
+    config.setdefault("exclude_materials", [])
+    config.setdefault("exclude_objects", [])
+    collision = config.setdefault("collision", {})
+    collision.setdefault("file", "map.colliders.json")
+    collision.setdefault("auto_generate", False)
+    collision.setdefault("obb_ratio_min", 0.97)
+    collision.setdefault("obb_ratio_max", 1.03)
+    return config
+
+
+def load_colliders(config: dict):
+    path = config_path(config["collision"]["file"])
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_colliders(config: dict, data: dict) -> None:
+    path = config_path(config["collision"]["file"])
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def filter_faces(faces, objects, config: dict):
+    excluded_materials = {str(value) for value in config.get("exclude_materials", [])}
+    excluded_objects = set(config.get("exclude_objects", []))
+    excluded_faces = set()
+    for obj in objects:
+        if obj["name"] in excluded_objects:
+            for face in obj.get("face_indices", []):
+                excluded_faces.add(tuple(face))
+
+    result = []
+    for indices, material in faces:
+        if str(material) in excluded_materials:
+            continue
+        if tuple(indices) in excluded_faces:
+            continue
+        result.append((indices, material))
+    return result
+
+
+def _number(value) -> float:
+    return round(float(value), 6)
+
+
+def build_colliders(vertices, objects, config: dict) -> dict:
+    collision = config["collision"]
+    obb_min = float(collision["obb_ratio_min"])
+    obb_max = float(collision["obb_ratio_max"])
+    excluded_objects = set(config.get("exclude_objects", []))
+    friction = collision.get("friction")
+    side_friction = collision.get("side_friction")
+
+    colliders = []
+    obb_index = 0
+    mesh_index = 0
+    for obj_index, obj in enumerate(objects):
+        if obj["name"] in excluded_objects:
+            continue
+        start_index = obj["vertex_start"]
+        end_index = obj.get("vertex_end", len(vertices))
+        points = vertices[start_index:end_index]
+        if len(points) < 4 or not obj.get("face_indices"):
+            continue
+        obb = object_obb(points)
+        volume = mesh_volume(vertices, obj.get("face_indices", []), start_index)
+        obb_volume = 8.0 * obb[2][0] * obb[2][1] * obb[2][2] if obb else 0.0
+        ratio = volume / max(1e-9, obb_volume)
+
+        if obb is not None and obb_min <= ratio <= obb_max:
+            center, axes, half = obb
+            collider = {
+                "name": f"MapObb{obb_index:03d}",
+                "object": obj["name"],
+                "type": "obb",
+                "position": [_number(center[0]), _number(center[1]), _number(center[2])],
+                "size": [_number(half[0] * 2.0), _number(half[1] * 2.0), _number(half[2] * 2.0)],
+                "axis_x": [_number(axes[0][0]), _number(axes[0][1]), _number(axes[0][2])],
+                "axis_y": [_number(axes[1][0]), _number(axes[1][1]), _number(axes[1][2])],
+                "axis_z": [_number(axes[2][0]), _number(axes[2][1]), _number(axes[2][2])],
+            }
+            if friction is not None:
+                collider["friction"] = friction
+            if side_friction is not None:
+                collider["side_friction"] = side_friction
+            colliders.append(collider)
+            obb_index += 1
+            continue
+
+        path = write_collision_mesh(vertices, obj, obj_index)
+        relative = path.relative_to(ROOT / "games" / "fps").as_posix()
+        colliders.append({
+            "name": f"MapHull{mesh_index:03d}",
+            "object": obj["name"],
+            "type": "hull",
+            "asset": relative,
+            "friction": 0.0 if friction is None else friction,
+            "side_friction": 0.0 if side_friction is None else side_friction,
+        })
+        mesh_index += 1
+
+    bounds = object_bounds(vertices, objects)
     xs0 = min(b[1] for b in bounds)
     xs1 = max(b[2] for b in bounds)
     ys0 = min(b[3] for b in bounds)
     ys1 = max(b[4] for b in bounds)
     zs0 = min(b[5] for b in bounds)
     zs1 = max(b[6] for b in bounds)
+    wall_height = (ys1 - ys0) + 6.0
+    wall_y = (ys0 + ys1) * 0.5
+    wall_x0 = xs0 - 0.6
+    wall_x1 = xs1 + 0.6
+    wall_z0 = zs0 - 0.6
+    wall_z1 = zs1 + 0.6
+    borders = [
+        ("MapBorderN", (wall_x0 + wall_x1) * 0.5, wall_y, wall_z0, wall_x1 - wall_x0, wall_height, 0.5),
+        ("MapBorderS", (wall_x0 + wall_x1) * 0.5, wall_y, wall_z1, wall_x1 - wall_x0, wall_height, 0.5),
+        ("MapBorderW", wall_x0, wall_y, (wall_z0 + wall_z1) * 0.5, 0.5, wall_height, wall_z1 - wall_z0),
+        ("MapBorderE", wall_x1, wall_y, (wall_z0 + wall_z1) * 0.5, 0.5, wall_height, wall_z1 - wall_z0),
+    ]
+    for name, x, y, z, sx, sy, sz in borders:
+        colliders.append({
+            "name": name,
+            "type": "box",
+            "position": [_number(x), _number(y), _number(z)],
+            "scale": [_number(sx), _number(sy), _number(sz)],
+            "size": [1.0, 1.0, 1.0],
+            "friction": 0.0 if friction is None else friction,
+            "side_friction": 0.0 if side_friction is None else side_friction,
+        })
 
-    base = max(bounds, key=lambda b: (b[2] - b[1]) * (b[6] - b[5]))
-    base_top = base[4]
-    spawn = (0.0, base_top + 0.9, 0.0)
+    return {
+        "version": 1,
+        "scale": config["scale"],
+        "obb_ratio_min": obb_min,
+        "obb_ratio_max": obb_max,
+        "colliders": colliders,
+    }
+
+
+def collider_scene_lines(collider: dict):
+    name = collider["name"]
+    kind = collider["type"]
+    lines = [f"entity {name} {{"]
+
+    if kind == "obb":
+        position = collider["position"]
+        size = collider["size"]
+        lines.append(
+            f"    Transform {{ position: vec3({fmt(position[0])}, {fmt(position[1])}, {fmt(position[2])}) }}"
+        )
+        parts = [
+            'shape: "obb"',
+            f"size: vec3({fmt(size[0])}, {fmt(size[1])}, {fmt(size[2])})",
+        ]
+        for key in ("axis_x", "axis_y", "axis_z"):
+            axis = collider[key]
+            parts.append(f"{key}: vec3({fmt(axis[0])}, {fmt(axis[1])}, {fmt(axis[2])})")
+        if "friction" in collider:
+            parts.append(f"friction: {fmt(collider['friction'])}")
+        if "side_friction" in collider:
+            parts.append(f"side_friction: {fmt(collider['side_friction'])}")
+        lines.append("    Collider { " + ", ".join(parts) + " }")
+    elif kind == "hull":
+        lines.append("    Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }")
+        parts = ['shape: "hull"', f'asset: "{collider["asset"]}"']
+        if "friction" in collider:
+            parts.append(f"friction: {fmt(collider['friction'])}")
+        if "side_friction" in collider:
+            parts.append(f"side_friction: {fmt(collider['side_friction'])}")
+        lines.append("    Collider { " + ", ".join(parts) + " }")
+    elif kind == "box":
+        position = collider["position"]
+        scale = collider["scale"]
+        size = collider.get("size", [1.0, 1.0, 1.0])
+        lines.append(
+            f"    Transform {{ position: vec3({fmt(position[0])}, {fmt(position[1])}, {fmt(position[2])}), "
+            f"scale: vec3({fmt(scale[0])}, {fmt(scale[1])}, {fmt(scale[2])}) }}"
+        )
+        parts = [
+            'shape: "box"',
+            f"size: vec3({fmt(size[0])}, {fmt(size[1])}, {fmt(size[2])})",
+        ]
+        if "friction" in collider:
+            parts.append(f"friction: {fmt(collider['friction'])}")
+        if "side_friction" in collider:
+            parts.append(f"side_friction: {fmt(collider['side_friction'])}")
+        lines.append("    Collider { " + ", ".join(parts) + " }")
+    else:
+        lines.append("    Collider { shape: \"box\", size: vec3(1, 1, 1) }")
+
+    lines.append("}")
+    return lines
+
+
+def build_scene(vertices, materials, faces, objects, config: dict, colliders: dict):
+    parts = write_parts(vertices, materials, faces)
+
+    configured_spawn = config.get("spawn")
+    if configured_spawn:
+        spawn = tuple(configured_spawn)
+    else:
+        bounds = object_bounds(vertices, objects)
+        base = max(bounds, key=lambda b: (b[2] - b[1]) * (b[6] - b[5]))
+        spawn = (0.0, base[4] + 0.9, 0.0)
 
     lines = []
     lines.append("scene Arena {")
@@ -405,73 +616,23 @@ def build_scene(vertices, materials, objects, faces):
     lines.append("        intensity: 1.20")
     lines.append("    }")
 
+    part_lines = []
     for index, (material, path, color) in enumerate(parts):
-        rel = path.relative_to(ROOT / "games" / "fps").as_posix()
-        lines.append(f"    entity MapPart{index:03d} {{")
-        lines.append("        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }")
-        lines.append(f'        Model {{ path: "{rel}", color: {rgb(color)} }}')
-        lines.append("    }")
+        relative = path.relative_to(ROOT / "games" / "fps").as_posix()
+        part_lines.append(f"entity MapPart{index:03d} {{")
+        part_lines.append("    Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }")
+        part_lines.append(f'    Model {{ path: "{relative}", color: {rgb(color)} }}')
+        part_lines.append("}")
+    if part_lines:
+        MAP_PARTS_FILE.write_text("\n".join(part_lines) + "\n", encoding="utf-8")
+        lines.append('    include "map/map_parts.ae"')
 
-    obb_index = 0
-    mesh_index = 0
-    for obj_index, obj in enumerate(objects):
-        start_index = obj["vertex_start"]
-        end_index = obj.get("vertex_end", len(vertices))
-        points = vertices[start_index:end_index]
-        if len(points) < 4 or not obj.get("face_indices"):
-            continue
-        obb = object_obb(points)
-        volume = mesh_volume(vertices, obj.get("face_indices", []), start_index)
-        obb_volume = 8.0 * obb[2][0] * obb[2][1] * obb[2][2] if obb else 0.0
-        ratio = volume / max(1e-9, obb_volume)
-
-        if obb is not None and 0.97 <= ratio <= 1.03:
-            center, axes, half = obb
-            lines.append(f"    entity MapObb{obb_index:03d} {{")
-            lines.append(
-                f"        Transform {{ position: vec3({fmt(center[0])}, {fmt(center[1])}, {fmt(center[2])}) }}"
-            )
-            lines.append(
-                f'        Collider {{ shape: "obb", size: vec3({fmt(half[0] * 2.0)}, '
-                f'{fmt(half[1] * 2.0)}, {fmt(half[2] * 2.0)}), '
-                f"axis_x: vec3({fmt(axes[0][0])}, {fmt(axes[0][1])}, {fmt(axes[0][2])}), "
-                f"axis_y: vec3({fmt(axes[1][0])}, {fmt(axes[1][1])}, {fmt(axes[1][2])}), "
-                f"axis_z: vec3({fmt(axes[2][0])}, {fmt(axes[2][1])}, {fmt(axes[2][2])}) }}"
-            )
-            lines.append("    }")
-            obb_index += 1
-            continue
-
-        path = write_collision_mesh(vertices, obj, obj_index)
-        rel = path.relative_to(ROOT / "games" / "fps").as_posix()
-        lines.append(f"    entity MapHull{mesh_index:03d} {{")
-        lines.append("        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }")
-        lines.append(
-            f'        Collider {{ shape: "hull", asset: "{rel}", friction: 0.0, side_friction: 0.0 }}'
-        )
-        lines.append("    }")
-        mesh_index += 1
-
-    wall_height = (ys1 - ys0) + 6.0
-    wall_y = (ys0 + ys1) * 0.5
-    wall_x0 = xs0 - 0.6
-    wall_x1 = xs1 + 0.6
-    wall_z0 = zs0 - 0.6
-    wall_z1 = zs1 + 0.6
-    borders = [
-        ("MapBorderN", (wall_x0 + wall_x1) * 0.5, wall_y, wall_z0, wall_x1 - wall_x0, wall_height, 0.5),
-        ("MapBorderS", (wall_x0 + wall_x1) * 0.5, wall_y, wall_z1, wall_x1 - wall_x0, wall_height, 0.5),
-        ("MapBorderW", wall_x0, wall_y, (wall_z0 + wall_z1) * 0.5, 0.5, wall_height, wall_z1 - wall_z0),
-        ("MapBorderE", wall_x1, wall_y, (wall_z0 + wall_z1) * 0.5, 0.5, wall_height, wall_z1 - wall_z0),
-    ]
-    for name, x, y, z, sx, sy, sz in borders:
-        lines.append(f"    entity {name} {{")
-        lines.append(
-            f"        Transform {{ position: vec3({fmt(x)}, {fmt(y)}, {fmt(z)}), "
-            f"scale: vec3({fmt(sx)}, {fmt(sy)}, {fmt(sz)}) }}"
-        )
-        lines.append('        Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0, side_friction: 0.0 }')
-        lines.append("    }")
+    collider_lines = []
+    for collider in colliders.get("colliders", []):
+        collider_lines.extend(collider_scene_lines(collider))
+    if collider_lines:
+        MAP_COLLIDERS_AE.write_text("\n".join(collider_lines) + "\n", encoding="utf-8")
+        lines.append('    include "map/map_colliders.ae"')
 
     lines.append("    entity Player {")
     lines.append(
@@ -487,13 +648,47 @@ def build_scene(vertices, materials, objects, faces):
     lines.append("    }")
     lines.append("}")
 
-    return "\n".join(lines) + "\n", spawn, ys0
+    return "\n".join(lines) + "\n", spawn
 
 
 def main() -> None:
-    vertices, materials, objects, faces = parse_obj(MAP_FILE)
-    vertices = [(x * MAP_SCALE, y * MAP_SCALE, z * MAP_SCALE) for x, y, z in vertices]
-    scene, spawn, min_y = build_scene(vertices, materials, objects, faces)
+    config = load_map_config()
+    map_file = config_path(config["map_file"])
+    scale = float(config["scale"])
+
+    vertices, materials, objects, faces = parse_obj(map_file)
+    vertices = [(x * scale, y * scale, z * scale) for x, y, z in vertices]
+
+    filtered_faces = filter_faces(faces, objects, config)
+    colliders_path = config_path(config["collision"]["file"])
+    if config["collision"]["auto_generate"] or not colliders_path.exists():
+        colliders = build_colliders(vertices, objects, config)
+        save_colliders(config, colliders)
+        collider_state = "regenerated"
+    else:
+        colliders = load_colliders(config)
+        if colliders is None:
+            colliders = build_colliders(vertices, objects, config)
+            save_colliders(config, colliders)
+            collider_state = "regenerated"
+        else:
+            collider_state = "loaded"
+            saved_scale = float(colliders.get("scale", scale))
+            if abs(saved_scale - scale) > 1e-9:
+                print(f"warning: collider scale {saved_scale} != map scale {scale}; set auto_generate true")
+
+    excluded_objects = set(config.get("exclude_objects", []))
+    if excluded_objects:
+        colliders["colliders"] = [
+            collider for collider in colliders.get("colliders", [])
+            if collider.get("object") not in excluded_objects
+        ]
+
+    scene, spawn = build_scene(vertices, materials, filtered_faces, objects, config, colliders)
+    spawn = tuple(config.get("spawn", spawn))
+    bounds = object_bounds(vertices, objects)
+    min_y = min(b[3] for b in bounds)
+    fall_limit = config.get("fall_limit", min_y - 2.0)
 
     source = GAME_FILE.read_text(encoding="utf-8")
     start = source.index("scene Arena {")
@@ -507,14 +702,19 @@ def main() -> None:
     )
     source = re.sub(
         r"var fallLimit = [-0-9.]+",
-        f"var fallLimit = {fmt(min_y - 2.0)}",
+        f"var fallLimit = {fmt(fall_limit)}",
         source,
         count=1,
     )
     GAME_FILE.write_text(source, encoding="utf-8")
+
+    counts = {"obb": 0, "hull": 0, "box": 0}
+    for collider in colliders.get("colliders", []):
+        counts[collider["type"]] = counts.get(collider["type"], 0) + 1
     print(f"map: {len(objects)} objects, {len(faces)} faces")
-    print(f"scale: {MAP_SCALE}")
+    print(f"scale: {scale}")
     print(f"spawn: {spawn}")
+    print(f"colliders: {counts['obb']} obb, {counts['hull']} hull, {counts['box']} box ({collider_state})")
     print(f"wrote {GAME_FILE.relative_to(ROOT)}")
 
 

@@ -20,9 +20,12 @@
 namespace {
 
 const wchar_t* kVersion = L"0.1.1";
-const wchar_t* kDownloadUrl =
-    L"https://github.com/ShorkAlartim/Aethryn-engine/releases/download/v0.1.1/"
-    L"Aethryn-engine-Windows-x64.zip";
+const wchar_t* kDownloadUrls[] = {
+    L"https://raw.githubusercontent.com/ShorkAlartim/Aethryn-engine/main/"
+    L"Aethryn-engine-Windows-x64.zip",
+    L"https://github.com/ShorkAlartim/Aethryn-engine/raw/main/"
+    L"Aethryn-engine-Windows-x64.zip",
+};
 const wchar_t* kLogName = L"AethrynEngineSetup.log";
 
 bool gSilent = false;
@@ -258,30 +261,33 @@ bool TryDownload(const wchar_t* installDir) {
     if (GetTempPathW(MAX_PATH, tempDir) == 0) return false;
     if (GetTempFileNameW(tempDir, L"aet", 0, zipPath) == 0) return false;
 
-    Logf(L"downloading %ls", kDownloadUrl);
-    const HRESULT result = URLDownloadToFileW(nullptr, kDownloadUrl, zipPath, 0, nullptr);
-    if (FAILED(result)) {
-        Logf(L"download failed: 0x%08lx", static_cast<unsigned long>(result));
-        DeleteFileW(zipPath);
-        return false;
-    }
-    if (!IsZipFile(zipPath)) {
-        Log(L"download is not a zip archive (private repo or missing release asset)");
-        DeleteFileW(zipPath);
-        return false;
-    }
+    for (const wchar_t* url : kDownloadUrls) {
+        Logf(L"downloading %ls", url);
+        const HRESULT result = URLDownloadToFileW(nullptr, url, zipPath, 0, nullptr);
+        if (FAILED(result)) {
+            Logf(L"download failed: 0x%08lx", static_cast<unsigned long>(result));
+            DeleteFileW(zipPath);
+            continue;
+        }
+        if (!IsZipFile(zipPath)) {
+            Log(L"download is not a zip archive");
+            DeleteFileW(zipPath);
+            continue;
+        }
 
-    SHCreateDirectoryExW(nullptr, installDir, nullptr);
-    const bool extracted = RunTar(zipPath, installDir);
-    DeleteFileW(zipPath);
-    wchar_t executable[MAX_PATH * 2] = {};
-    swprintf(executable, MAX_PATH * 2, L"%ls\\aethryn.exe", installDir);
-    if (!extracted || !FileExists(executable)) {
-        Log(L"extraction failed, using bundled engine");
-        return false;
+        SHCreateDirectoryExW(nullptr, installDir, nullptr);
+        const bool extracted = RunTar(zipPath, installDir);
+        DeleteFileW(zipPath);
+        wchar_t executable[MAX_PATH * 2] = {};
+        swprintf(executable, MAX_PATH * 2, L"%ls\\aethryn.exe", installDir);
+        if (extracted && FileExists(executable)) {
+            Log(L"github download installed");
+            return true;
+        }
+        Log(L"extraction failed, trying next release URL");
     }
-    Log(L"github download installed");
-    return true;
+    Log(L"all download URLs failed, using bundled engine");
+    return false;
 }
 
 } // namespace
@@ -313,8 +319,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         wchar_t message[2048] = {};
         swprintf(message, 2048,
                    L"Aethryn Engine %ls\n\nУстановить в:\n%ls\n\n"
-                   L"Установщик попробует скачать движок с GitHub. "
-                   L"Если репозиторий закрыт или нет сети, будет установлена "
+                   L"Установщик попробует скачать движок из репозитория GitHub "
+                   L"(downloads/Aethryn-engine-Windows-x64.zip). "
+                   L"Если файла нет или нет сети, будет установлена "
                    L"встроенная версия %ls.",
                    kVersion, installDir, kVersion);
         if (MessageBoxW(nullptr, message, L"Aethryn Engine Setup",
@@ -330,7 +337,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (!offline) installed = TryDownload(installDir);
     if (!installed) {
         if (!offline) {
-            Info(L"GitHub недоступен (репозиторий закрыт или нет сети).\n\n"
+            Info(L"Не удалось скачать Aethryn-engine-Windows-x64.zip "
+                 L"из репозитория GitHub.\n\n"
                  L"Устанавливаю встроенную версию 0.1.1.");
         }
         installed = InstallPayload(installDir);

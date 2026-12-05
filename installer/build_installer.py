@@ -78,7 +78,8 @@ def build_payload(stage: Path, output: Path) -> None:
             handle.write(data)
 
 
-def write_resource(build: Path, output: Path) -> None:
+def write_resource(build: Path, output: Path, label: str) -> None:
+    display = f"{VERSION}{label}"
     (build / "installer.rc").write_text(
         f'''#include <windows.h>
 101 RCDATA "engine_payload.bin"
@@ -97,11 +98,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Aethryn"
       VALUE "FileDescription", "Aethryn Engine Installer"
-      VALUE "FileVersion", "{VERSION}"
+      VALUE "FileVersion", "{display}"
       VALUE "InternalName", "AethrynEngineSetup"
-      VALUE "OriginalFilename", "AethrynEngine-Setup-{VERSION}.exe"
+      VALUE "OriginalFilename", "AethrynEngine-Setup-{display}.exe"
       VALUE "ProductName", "Aethryn Engine"
-      VALUE "ProductVersion", "{VERSION}"
+      VALUE "ProductVersion", "{display}"
     END
   END
   BLOCK "VarFileInfo"
@@ -189,30 +190,35 @@ def run_test(installer: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--test", action="store_true", help="test the installer with Wine")
+    parser.add_argument("--revision", default="", help="release revision label, e.g. r3")
     args = parser.parse_args()
 
-    stage = ROOT / "dist" / f"Aethryn-engine-{VERSION}-Windows-x64"
-    release_dir = ROOT / "dist" / "github" / f"V{VERSION}"
+    label = f"-{args.revision}" if args.revision else ""
+    release_name = f"v{VERSION}{label}" if args.revision else f"V{VERSION}"
+    stage = ROOT / "dist" / f"Aethryn-engine-{VERSION}{label}-Windows-x64"
+    release_dir = ROOT / "dist" / "github" / release_name
     if stage.exists():
         shutil.rmtree(stage)
     if BUILD_DIR.exists():
         shutil.rmtree(BUILD_DIR)
-    if release_dir.exists():
-        shutil.rmtree(release_dir)
     BUILD_DIR.mkdir(parents=True)
-    release_dir.mkdir(parents=True)
+    release_dir.mkdir(parents=True, exist_ok=True)
 
     copy_engine(stage)
     payload = BUILD_DIR / "engine_payload.bin"
     build_payload(stage, payload)
-    write_resource(BUILD_DIR, payload)
+    write_resource(BUILD_DIR, payload, label)
 
     toolchain = find_toolchain()
-    installer = BUILD_DIR / f"AethrynEngine-Setup-{VERSION}.exe"
+    installer = BUILD_DIR / f"AethrynEngine-Setup-{VERSION}{label}.exe"
     compile_installer(toolchain, BUILD_DIR, installer)
 
     portable = release_dir / DOWNLOAD_NAME
     make_portable_zip(stage, portable)
+
+    exe_dir = ROOT / "dist" / "exe"
+    exe_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(installer, exe_dir / installer.name)
 
     target_installer = release_dir / installer.name
     shutil.copy2(installer, target_installer)
