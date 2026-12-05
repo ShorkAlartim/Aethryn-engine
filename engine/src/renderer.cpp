@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <string>
@@ -71,17 +72,20 @@ const char* kVertexShader = R"GLSL(
 #version 330
 layout(location=0) in vec3 a_position;
 layout(location=1) in vec3 a_normal;
+layout(location=2) in vec2 a_uv;
 
 uniform mat4 mvp;
 uniform mat4 model;
 
 out vec3 v_normal;
 out vec3 v_world;
+out vec2 v_uv;
 
 void main() {
     vec4 world = model * vec4(a_position, 1.0);
     v_world = world.xyz;
     v_normal = mat3(transpose(inverse(model))) * a_normal;
+    v_uv = a_uv;
     gl_Position = mvp * vec4(a_position, 1.0);
 }
 )GLSL";
@@ -92,9 +96,11 @@ uniform vec4 base_color;
 uniform vec4 light_dir;
 uniform vec4 light_color;
 uniform vec4 ambient_color;
+uniform sampler2D tex_sampler;
 
 in vec3 v_normal;
 in vec3 v_world;
+in vec2 v_uv;
 out vec4 frag_color;
 
 void main() {
@@ -103,7 +109,8 @@ void main() {
     float diffuse = max(dot(n, l), 0.0);
     float hemisphere = 0.55 + 0.45 * max(n.y, 0.0);
     vec3 ambient = ambient_color.rgb * hemisphere;
-    vec3 color = base_color.rgb * (ambient + light_color.rgb * light_color.a * diffuse);
+    vec4 texel = texture(tex_sampler, v_uv);
+    vec3 color = base_color.rgb * texel.rgb * (ambient + light_color.rgb * light_color.a * diffuse);
     // Small rim term keeps dark silhouettes readable.
     vec3 viewDir = normalize(vec3(0.0, 0.0, 1.0));
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.06;
@@ -267,7 +274,149 @@ void drawUiText(std::vector<UiVertex>& out, float x, float y, float scale,
     }
 }
 
+struct MenuLayout {
+    float panelX = 0.0f;
+    float panelY = 0.0f;
+    float panelW = 0.0f;
+    float panelH = 0.0f;
+    float serverX = 0.0f;
+    float serverY = 0.0f;
+    float serverW = 0.0f;
+    float serverH = 0.0f;
+    float portX = 0.0f;
+    float portY = 0.0f;
+    float portW = 0.0f;
+    float portH = 0.0f;
+    float connectX = 0.0f;
+    float connectY = 0.0f;
+    float connectW = 0.0f;
+    float connectH = 0.0f;
+    float resumeX = 0.0f;
+    float resumeY = 0.0f;
+    float resumeW = 0.0f;
+    float resumeH = 0.0f;
+};
+
+MenuLayout menuLayout(int width, int height) {
+    MenuLayout layout;
+    layout.panelW = std::min(680.0f, static_cast<float>(width) - 48.0f);
+    layout.panelH = std::min(470.0f, static_cast<float>(height) - 48.0f);
+    layout.panelX = (static_cast<float>(width) - layout.panelW) * 0.5f;
+    layout.panelY = (static_cast<float>(height) - layout.panelH) * 0.5f;
+
+    const float margin = 36.0f;
+    layout.serverX = layout.panelX + margin;
+    layout.serverY = layout.panelY + 108.0f;
+    layout.serverW = layout.panelW - margin * 2.0f;
+    layout.serverH = 48.0f;
+
+    layout.portX = layout.serverX;
+    layout.portY = layout.panelY + 192.0f;
+    layout.portW = 190.0f;
+    layout.portH = 48.0f;
+
+    const float buttonGap = 16.0f;
+    const float buttonWidth = (layout.serverW - buttonGap) * 0.5f;
+    layout.connectX = layout.serverX;
+    layout.connectY = layout.panelY + 292.0f;
+    layout.connectW = buttonWidth;
+    layout.connectH = 56.0f;
+    layout.resumeX = layout.connectX + buttonWidth + buttonGap;
+    layout.resumeY = layout.connectY;
+    layout.resumeW = buttonWidth;
+    layout.resumeH = 56.0f;
+    return layout;
+}
+
+bool inRect(float x, float y, float rx, float ry, float rw, float rh) {
+    return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
+}
+
+void buildMenu(const MenuState& menu, int width, int height, std::vector<UiVertex>& out) {
+    if (!menu.visible) return;
+
+    const MenuLayout layout = menuLayout(width, height);
+    const Color white{0.93f, 0.96f, 1.0f, 0.98f};
+    const Color muted{0.62f, 0.68f, 0.76f, 0.95f};
+    const Color accent{0.42f, 0.72f, 1.0f, 1.0f};
+    const Color border{0.32f, 0.55f, 0.78f, 0.9f};
+
+    pushUiQuad(out, 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
+               Color{0.0f, 0.0f, 0.0f, 0.62f}, width, height);
+    pushUiQuad(out, layout.panelX, layout.panelY,
+               layout.panelX + layout.panelW, layout.panelY + layout.panelH,
+               Color{0.055f, 0.065f, 0.085f, 0.96f}, width, height);
+
+    const float t = 2.0f;
+    pushUiQuad(out, layout.panelX, layout.panelY, layout.panelX + layout.panelW, layout.panelY + t,
+               border, width, height);
+    pushUiQuad(out, layout.panelX, layout.panelY + layout.panelH - t,
+               layout.panelX + layout.panelW, layout.panelY + layout.panelH, border, width, height);
+    pushUiQuad(out, layout.panelX, layout.panelY, layout.panelX + t, layout.panelY + layout.panelH,
+               border, width, height);
+    pushUiQuad(out, layout.panelX + layout.panelW - t, layout.panelY,
+               layout.panelX + layout.panelW, layout.panelY + layout.panelH, border, width, height);
+
+    const float titleScale = 3.2f;
+    const float titleWidth = uiTextWidth(menu.title, titleScale);
+    drawUiText(out, layout.panelX + (layout.panelW - titleWidth) * 0.5f,
+               layout.panelY + 28.0f, titleScale, menu.title, white, width, height);
+
+    drawUiText(out, layout.serverX, layout.serverY - 24.0f, 2.0f, "SERVER", muted, width, height);
+    pushUiQuad(out, layout.serverX, layout.serverY,
+               layout.serverX + layout.serverW, layout.serverY + layout.serverH,
+               Color{0.02f, 0.025f, 0.035f, 0.95f}, width, height);
+    pushUiQuad(out, layout.serverX, layout.serverY,
+               layout.serverX + layout.serverW, layout.serverY + 2.0f,
+               menu.focus == 0 ? accent : border, width, height);
+    const std::string serverText = menu.server + (menu.focus == 0 ? "_" : "");
+    drawUiText(out, layout.serverX + 14.0f, layout.serverY + 14.0f, 2.2f,
+               serverText, white, width, height);
+
+    drawUiText(out, layout.portX, layout.portY - 24.0f, 2.0f, "PORT", muted, width, height);
+    pushUiQuad(out, layout.portX, layout.portY,
+               layout.portX + layout.portW, layout.portY + layout.portH,
+               Color{0.02f, 0.025f, 0.035f, 0.95f}, width, height);
+    pushUiQuad(out, layout.portX, layout.portY,
+               layout.portX + layout.portW, layout.portY + 2.0f,
+               menu.focus == 1 ? accent : border, width, height);
+    const std::string portText = std::to_string(menu.port) + (menu.focus == 1 ? "_" : "");
+    drawUiText(out, layout.portX + 14.0f, layout.portY + 14.0f, 2.2f,
+               portText, white, width, height);
+
+    const auto drawButton = [&](float x, float y, float w, float h, const char* label, bool focused) {
+        pushUiQuad(out, x, y, x + w, y + h,
+                   focused ? Color{0.13f, 0.29f, 0.46f, 0.98f}
+                           : Color{0.075f, 0.10f, 0.14f, 0.98f},
+                   width, height);
+        pushUiQuad(out, x, y, x + w, y + 2.0f, focused ? accent : border, width, height);
+        const float scale = 2.4f;
+        const float textWidth = uiTextWidth(label, scale);
+        drawUiText(out, x + (w - textWidth) * 0.5f, y + (h - 7.0f * scale) * 0.5f,
+                   scale, label, white, width, height);
+    };
+    drawButton(layout.connectX, layout.connectY, layout.connectW, layout.connectH,
+               "CONNECT", menu.focus == 2);
+    drawButton(layout.resumeX, layout.resumeY, layout.resumeW, layout.resumeH,
+               "RESUME", menu.focus == 3);
+
+    if (!menu.status.empty()) {
+        const float statusScale = 2.0f;
+        const float statusWidth = uiTextWidth(menu.status, statusScale);
+        drawUiText(out, layout.panelX + (layout.panelW - statusWidth) * 0.5f,
+                   layout.panelY + layout.panelH - 84.0f, statusScale,
+                   menu.status, Color{1.0f, 0.78f, 0.35f, 0.98f}, width, height);
+    }
+
+    const std::string hint = "TAB NEXT   ENTER CONNECT   ESC RESUME";
+    const float hintScale = 1.7f;
+    const float hintWidth = uiTextWidth(hint, hintScale);
+    drawUiText(out, layout.panelX + (layout.panelW - hintWidth) * 0.5f,
+               layout.panelY + layout.panelH - 42.0f, hintScale, hint, muted, width, height);
+}
+
 void buildHud(const HudState& hud, int width, int height, std::vector<UiVertex>& out) {
+    if (hud.menu.visible) return;
     if (!hud.visible && !hud.crosshair) return;
 
     const Color white{0.92f, 0.96f, 1.0f, 0.95f};
@@ -298,8 +447,10 @@ void buildHud(const HudState& hud, int width, int height, std::vector<UiVertex>&
 
     drawUiText(out, 24.0f, 22.0f, 3.0f, "SCORE " + std::to_string(hud.score),
                white, width, height);
-    drawUiText(out, 24.0f, 52.0f, 2.0f, "WAVE " + std::to_string(hud.wave),
-               Color{0.65f, 0.85f, 1.0f, 0.95f}, width, height);
+    if (hud.wave > 0) {
+        drawUiText(out, 24.0f, 52.0f, 2.0f, "WAVE " + std::to_string(hud.wave),
+                   Color{0.65f, 0.85f, 1.0f, 0.95f}, width, height);
+    }
 
     const float barWidth = 260.0f;
     const float barHeight = 16.0f;
@@ -351,6 +502,13 @@ struct Renderer::Impl {
         bool valid = false;
     };
 
+    struct GpuTexture {
+        sg_image image{};
+        sg_view view{};
+        sg_sampler sampler{};
+        bool valid = false;
+    };
+
     SDL_Window* window = nullptr;
     SDL_GLContext glContext = nullptr;
     sg_shader shader{};
@@ -365,7 +523,108 @@ struct Renderer::Impl {
     int height = 720;
     Color clearColor{0.075f, 0.095f, 0.14f, 1.0f};
     std::map<std::string, std::unique_ptr<GpuMesh>> meshes;
+    std::map<std::string, std::unique_ptr<GpuTexture>> textures;
     std::map<std::string, bool> warnedAssets;
+    std::map<std::string, bool> warnedTextures;
+    GpuTexture* whiteTexture = nullptr;
+
+    void destroyGpuTexture(GpuTexture& texture) {
+        if (!texture.valid) return;
+        if (sg_query_view_state(texture.view) != SG_RESOURCESTATE_INVALID) {
+            sg_destroy_view(texture.view);
+        }
+        if (sg_query_sampler_state(texture.sampler) != SG_RESOURCESTATE_INVALID) {
+            sg_destroy_sampler(texture.sampler);
+        }
+        if (sg_query_image_state(texture.image) != SG_RESOURCESTATE_INVALID) {
+            sg_destroy_image(texture.image);
+        }
+        texture.valid = false;
+    }
+
+    GpuTexture* uploadTexture(const std::string& key, const ImageData& data) {
+        if (data.width <= 0 || data.height <= 0 || data.rgba.size() < static_cast<size_t>(data.width) * data.height * 4) {
+            return nullptr;
+        }
+        auto texture = std::make_unique<GpuTexture>();
+        sg_image_desc imageDesc{};
+        imageDesc.type = SG_IMAGETYPE_2D;
+        imageDesc.width = data.width;
+        imageDesc.height = data.height;
+        imageDesc.num_mipmaps = 1;
+        imageDesc.pixel_format = SG_PIXELFORMAT_RGBA8;
+        imageDesc.sample_count = 1;
+        imageDesc.data = sg_range{data.rgba.data(), data.rgba.size()};
+        texture->image = sg_make_image(&imageDesc);
+        if (sg_query_image_state(texture->image) != SG_RESOURCESTATE_VALID) {
+            return nullptr;
+        }
+
+        sg_sampler_desc samplerDesc{};
+        samplerDesc.min_filter = SG_FILTER_LINEAR;
+        samplerDesc.mag_filter = SG_FILTER_LINEAR;
+        samplerDesc.mipmap_filter = SG_FILTER_NEAREST;
+        samplerDesc.wrap_u = SG_WRAP_REPEAT;
+        samplerDesc.wrap_v = SG_WRAP_REPEAT;
+        samplerDesc.max_anisotropy = 1;
+        texture->sampler = sg_make_sampler(&samplerDesc);
+        if (sg_query_sampler_state(texture->sampler) != SG_RESOURCESTATE_VALID) {
+            sg_destroy_image(texture->image);
+            return nullptr;
+        }
+
+        sg_view_desc viewDesc{};
+        viewDesc.texture.image = texture->image;
+        texture->view = sg_make_view(&viewDesc);
+        if (sg_query_view_state(texture->view) != SG_RESOURCESTATE_VALID) {
+            sg_destroy_sampler(texture->sampler);
+            sg_destroy_image(texture->image);
+            return nullptr;
+        }
+
+        texture->valid = true;
+        GpuTexture* result = texture.get();
+        textures[key] = std::move(texture);
+        return result;
+    }
+
+    GpuTexture* getWhiteTexture() {
+        if (whiteTexture) return whiteTexture;
+        ImageData white;
+        white.width = 1;
+        white.height = 1;
+        white.rgba = {255, 255, 255, 255};
+        whiteTexture = uploadTexture("builtin:white", white);
+        return whiteTexture;
+    }
+
+    GpuTexture* getTexture(const std::string& asset, const std::string& assetRoot,
+                           std::map<std::string, bool>& warned) {
+        if (asset.empty()) return getWhiteTexture();
+        const std::string resolved = resolveAssetPath(assetRoot, asset);
+        const std::string key = "texture:" + resolved;
+        auto it = textures.find(key);
+        if (it != textures.end()) {
+            return it->second.get();
+        }
+        if (warned.find(resolved) != warned.end()) {
+            return getWhiteTexture();
+        }
+        ImageData data;
+        std::string error;
+        if (!loadImageFile(resolved, data, error)) {
+            warned[resolved] = true;
+            std::fprintf(stderr, "[aethryn] texture warning: %s; using white fallback\n", error.c_str());
+            return getWhiteTexture();
+        }
+        GpuTexture* texture = uploadTexture(key, data);
+        if (!texture) {
+            warned[resolved] = true;
+            std::fprintf(stderr, "[aethryn] texture warning: GPU upload failed for '%s'\n", resolved.c_str());
+            return getWhiteTexture();
+        }
+        return texture;
+    }
 
     void destroyGpuMesh(GpuMesh& mesh) {
         if (!mesh.valid) return;
@@ -388,6 +647,19 @@ struct Renderer::Impl {
         shaderDesc.attrs[0].glsl_name = "a_position";
         shaderDesc.attrs[1].base_type = SG_SHADERATTRBASETYPE_FLOAT;
         shaderDesc.attrs[1].glsl_name = "a_normal";
+        shaderDesc.attrs[2].base_type = SG_SHADERATTRBASETYPE_FLOAT;
+        shaderDesc.attrs[2].glsl_name = "a_uv";
+
+        shaderDesc.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
+        shaderDesc.views[0].texture.image_type = SG_IMAGETYPE_2D;
+        shaderDesc.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
+        shaderDesc.views[0].texture.multisampled = false;
+        shaderDesc.samplers[0].stage = SG_SHADERSTAGE_FRAGMENT;
+        shaderDesc.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
+        shaderDesc.texture_sampler_pairs[0].stage = SG_SHADERSTAGE_FRAGMENT;
+        shaderDesc.texture_sampler_pairs[0].view_slot = 0;
+        shaderDesc.texture_sampler_pairs[0].sampler_slot = 0;
+        shaderDesc.texture_sampler_pairs[0].glsl_name = "tex_sampler";
 
         shaderDesc.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
         shaderDesc.uniform_blocks[0].size = static_cast<uint32_t>(sizeof(VsParams));
@@ -425,6 +697,9 @@ struct Renderer::Impl {
         pipelineDesc.layout.attrs[1].buffer_index = 0;
         pipelineDesc.layout.attrs[1].offset = static_cast<int>(sizeof(float) * 3);
         pipelineDesc.layout.attrs[1].format = SG_VERTEXFORMAT_FLOAT3;
+        pipelineDesc.layout.attrs[2].buffer_index = 0;
+        pipelineDesc.layout.attrs[2].offset = static_cast<int>(sizeof(float) * 6);
+        pipelineDesc.layout.attrs[2].format = SG_VERTEXFORMAT_FLOAT2;
         pipelineDesc.index_type = SG_INDEXTYPE_UINT32;
         pipelineDesc.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
         pipelineDesc.depth.compare = SG_COMPAREFUNC_LESS_EQUAL;
@@ -535,9 +810,8 @@ struct Renderer::Impl {
         return uploadMesh(key, primitiveMesh(primitive));
     }
 
-    GpuMesh* getMeshForEntity(Entity& entity, const std::string& assetRoot,
-                              std::map<std::string, bool>& warned) {
-        const std::string asset = getStringField(entity, "Mesh", "asset", "");
+    GpuMesh* getMesh(const std::string& asset, const std::string& primitive,
+                     const std::string& assetRoot, std::map<std::string, bool>& warned) {
         if (!asset.empty()) {
             const std::string resolved = resolveAssetPath(assetRoot, asset);
             const std::string key = "asset:" + resolved;
@@ -559,7 +833,7 @@ struct Renderer::Impl {
             }
             return getPrimitive("cube");
         }
-        return getPrimitive(getStringField(entity, "Mesh", "primitive", "cube"));
+        return getPrimitive(primitive.empty() ? "cube" : primitive);
     }
 };
 
@@ -601,6 +875,7 @@ bool Renderer::init(const Config& config, std::string& error) {
     }
 
     SDL_RaiseWindow(impl_->window);
+    SDL_StartTextInput();
 
     impl_->glContext = SDL_GL_CreateContext(impl_->window);
     if (!impl_->glContext) {
@@ -629,6 +904,17 @@ bool Renderer::init(const Config& config, std::string& error) {
     sg_setup(&desc);
     if (!sg_isvalid()) {
         error = "sokol_gfx initialization failed";
+        SDL_GL_DeleteContext(impl_->glContext);
+        impl_->glContext = nullptr;
+        SDL_DestroyWindow(impl_->window);
+        impl_->window = nullptr;
+        SDL_Quit();
+        return false;
+    }
+
+    if (!impl_->getWhiteTexture()) {
+        error = "failed to create the default white texture";
+        sg_shutdown();
         SDL_GL_DeleteContext(impl_->glContext);
         impl_->glContext = nullptr;
         SDL_DestroyWindow(impl_->window);
@@ -693,7 +979,12 @@ void Renderer::shutdown() {
     SDL_Quit();
 }
 
-bool Renderer::processEvents(InputState& input, bool& quit) {
+bool Renderer::processEvents(InputState& input, MenuState& menu, bool& quit) {
+    if (menu.visible && input.mouseCaptureRequested()) {
+        input.requestMouseCapture(false);
+    }
+    const MenuLayout menuRects = menuLayout(impl_->width, impl_->height);
+
     if (input.mouseCaptureRequested() != impl_->mouseCaptured) {
         impl_->mouseCaptured = input.mouseCaptureRequested();
         SDL_SetRelativeMouseMode(impl_->mouseCaptured ? SDL_TRUE : SDL_FALSE);
@@ -706,9 +997,59 @@ bool Renderer::processEvents(InputState& input, bool& quit) {
             case SDL_QUIT:
                 quit = true;
                 break;
+            case SDL_TEXTINPUT:
+                if (menu.visible) {
+                    const std::string text = event.text.text;
+                    for (char c : text) {
+                        const unsigned char u = static_cast<unsigned char>(c);
+                        if (u < 32 || u > 126) continue;
+                        if (menu.focus == 0) {
+                            const bool allowed = std::isalnum(u) || c == '.' || c == '-' || c == ':';
+                            if (allowed && menu.server.size() < 64) menu.server.push_back(c);
+                        } else if (menu.focus == 1) {
+                            if (std::isdigit(u) && menu.port < 10000) {
+                                const std::string port = std::to_string(menu.port) + c;
+                                menu.port = std::max(1, std::min(65535, std::atoi(port.c_str())));
+                            }
+                        }
+                    }
+                }
+                break;
             case SDL_KEYDOWN:
                 if (event.key.repeat) break;
                 input.setKey(event.key.keysym.scancode, true);
+                if (menu.visible) {
+                    const SDL_Keycode key = event.key.keysym.sym;
+                    if (key == SDLK_TAB) {
+                        const int direction = (event.key.keysym.mod & KMOD_SHIFT) ? 3 : 1;
+                        menu.focus = (menu.focus + direction) % 4;
+                    } else if (key == SDLK_BACKSPACE) {
+                        if (menu.focus == 0 && !menu.server.empty()) {
+                            menu.server.pop_back();
+                        } else if (menu.focus == 1) {
+                            menu.port = menu.port / 10;
+                        }
+                    } else if (key == SDLK_DELETE ||
+                               (key == SDLK_a && (event.key.keysym.mod & KMOD_CTRL))) {
+                        if (menu.focus == 0) {
+                            menu.server.clear();
+                        } else if (menu.focus == 1) {
+                            menu.port = 0;
+                        }
+                    } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                        if (menu.focus == 3) {
+                            menu.resumeRequested = true;
+                        } else {
+                            menu.connectRequested = true;
+                        }
+                    } else if (key == SDLK_ESCAPE) {
+                        menu.resumeRequested = true;
+                    } else if (key == SDLK_UP) {
+                        menu.focus = (menu.focus + 3) % 4;
+                    } else if (key == SDLK_DOWN) {
+                        menu.focus = (menu.focus + 1) % 4;
+                    }
+                }
                 if (impl_->escapeQuits && event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
                     quit = true;
                 }
@@ -722,6 +1063,30 @@ bool Renderer::processEvents(InputState& input, bool& quit) {
                 break;
             case SDL_MOUSEBUTTONDOWN:
                 input.setMouseButton(event.button.button, true);
+                if (menu.visible && event.button.button == SDL_BUTTON_LEFT) {
+                    int windowWidth = 1;
+                    int windowHeight = 1;
+                    SDL_GetWindowSize(impl_->window, &windowWidth, &windowHeight);
+                    const float scaleX = static_cast<float>(impl_->width) / std::max(1, windowWidth);
+                    const float scaleY = static_cast<float>(impl_->height) / std::max(1, windowHeight);
+                    const float mx = static_cast<float>(event.button.x) * scaleX;
+                    const float my = static_cast<float>(event.button.y) * scaleY;
+                    if (inRect(mx, my, menuRects.serverX, menuRects.serverY,
+                               menuRects.serverW, menuRects.serverH)) {
+                        menu.focus = 0;
+                    } else if (inRect(mx, my, menuRects.portX, menuRects.portY,
+                                      menuRects.portW, menuRects.portH)) {
+                        menu.focus = 1;
+                    } else if (inRect(mx, my, menuRects.connectX, menuRects.connectY,
+                                      menuRects.connectW, menuRects.connectH)) {
+                        menu.focus = 2;
+                        menu.connectRequested = true;
+                    } else if (inRect(mx, my, menuRects.resumeX, menuRects.resumeY,
+                                      menuRects.resumeW, menuRects.resumeH)) {
+                        menu.focus = 3;
+                        menu.resumeRequested = true;
+                    }
+                }
                 break;
             case SDL_MOUSEBUTTONUP:
                 input.setMouseButton(event.button.button, false);
@@ -756,6 +1121,7 @@ void Renderer::render(World& world, const CameraState& camera, const LightState&
     std::vector<UiVertex> uiVertices;
     uiVertices.reserve(4096);
     buildHud(hud, impl_->width, impl_->height, uiVertices);
+    buildMenu(hud.menu, impl_->width, impl_->height, uiVertices);
     if (!uiVertices.empty()) {
         sg_write_buffer_desc writeDesc{};
         writeDesc.src.data = sg_range{uiVertices.data(), uiVertices.size() * sizeof(UiVertex)};
@@ -793,8 +1159,20 @@ void Renderer::render(World& world, const CameraState& camera, const LightState&
     sg_apply_pipeline(impl_->pipeline);
 
     for (Entity* entity : world.all()) {
-        if (!entity || !world.getComponent(*entity, "Mesh")) continue;
-        if (!getBoolField(*entity, "Mesh", "visible", true)) continue;
+        if (!entity) continue;
+        const bool isModel = world.getComponent(*entity, "Mesh") == nullptr;
+        const char* visual = isModel ? "Model" : "Mesh";
+        if (!world.getComponent(*entity, visual)) continue;
+        if (!getBoolField(*entity, visual, "visible", true)) continue;
+
+        const std::string asset = isModel
+            ? getStringField(*entity, "Model", "path", "")
+            : getStringField(*entity, "Mesh", "asset", "");
+        if (isModel && asset.empty()) continue;
+        const std::string primitive = isModel
+            ? std::string()
+            : getStringField(*entity, "Mesh", "primitive", "cube");
+        const std::string texturePath = getStringField(*entity, visual, "texture", "");
 
         const Vec3 position = getVec3Field(*entity, "Transform", "position", {});
         const Vec3 rotation = getVec3Field(*entity, "Transform", "rotation", {});
@@ -803,15 +1181,18 @@ void Renderer::render(World& world, const CameraState& camera, const LightState&
                            Mat4::rotationEulerDegrees(rotation) *
                            Mat4::scale(scale);
 
-        Impl::GpuMesh* mesh = impl_->getMeshForEntity(*entity, assetRoot, impl_->warnedAssets);
+        Impl::GpuMesh* mesh = impl_->getMesh(asset, primitive, assetRoot, impl_->warnedAssets);
         if (!mesh || !mesh->valid) continue;
+        Impl::GpuTexture* texture = impl_->getTexture(texturePath, assetRoot, impl_->warnedTextures);
+        if (!texture) texture = impl_->getWhiteTexture();
+        if (!texture) continue;
 
         VsParams vsParams;
         vsParams.mvp = viewProjection * model;
         vsParams.model = model;
 
         Color color{0.78f, 0.82f, 0.90f, 1.0f};
-        if (const Value* colorValue = getField(*entity, "Mesh", "color")) {
+        if (const Value* colorValue = getField(*entity, visual, "color")) {
             if (colorValue->isColor()) {
                 color = colorValue->color;
             } else if (colorValue->isVec3()) {
@@ -845,6 +1226,8 @@ void Renderer::render(World& world, const CameraState& camera, const LightState&
         sg_bindings bindings{};
         bindings.vertex_buffers[0] = mesh->vertexBuffer;
         bindings.index_buffer = mesh->indexBuffer;
+        bindings.views[0] = texture->view;
+        bindings.samplers[0] = texture->sampler;
         sg_apply_bindings(&bindings);
         sg_draw(0, mesh->indexCount, 1);
     }

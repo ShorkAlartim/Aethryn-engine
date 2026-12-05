@@ -699,77 +699,113 @@ for enemy in find_all("Enemy") {
 
 Этот вариант упирается в первый ящик. Улучшим.
 
-## 7.2. Обход препятствий
+## 7.2. A* навигация
 
-Идея: смотреть рейкастом вперёд, а если там стена — проверять «вперёд-влево» и «вперёд-вправо».
+Вместо локальных рейкастов используем навигационную сетку и A*.
+
+После загрузки сцены строим сетку по статическим коллайдерам:
 
 ```aethryn
-let probe = pos + vec3(0, 0.20, 0)
-let ahead = physics.raycast(probe, desired, 2.6, enemy)
+fn build_nav() {
+    nav.build(
+        vec3(-22, 0, -22),  // origin
+        vec3(44, 0, 44),    // размер мира
+        1.0,                // размер клетки
+        0.45,               // радиус агента
+        1.35                // максимальная высота прыжка
+    )
+}
 
-if ahead.hit && ahead.entity != player {
-    let side = vec3(-desired.z, 0, desired.x)
-
-    let rightDir = normalize(desired * 0.6 + side * 0.8)
-    let leftDir = normalize(desired * 0.6 - side * 0.8)
-
-    let rightHit = physics.raycast(probe, rightDir, 2.4, enemy)
-    let leftHit = physics.raycast(probe, leftDir, 2.4, enemy)
-
-    var rightClear = 2.4
-    var leftClear = 2.4
-    if rightHit.hit { rightClear = rightHit.distance }
-    if leftHit.hit { leftClear = leftHit.distance }
-
-    if rightClear >= leftClear {
-        moveDir = rightDir
-    } else {
-        moveDir = leftDir
-    }
+fn new_game(autoStart) {
+    load_scene("Arena")
+    build_nav()
+    // ...
 }
 ```
 
-Чтобы враг не дёргался между сторонами, храните выбранную сторону в компоненте:
+Получаем путь:
+
+```aethryn
+let path = nav.path(enemy.get("Transform").position, player.position)
+```
+
+`path` — массив объектов:
+
+```aethryn
+{
+    pos: vec3,
+    jump: true/false
+}
+```
+
+Сетка сама помечает:
+
+- стены, ящики, колонны — заблокированы;
+- низкие укрытия — jump-клетки;
+- динамические сущности и триггеры — игнорируются;
+- препятствия раздуваются на радиус врага.
+
+## 7.3. Движение по пути и прыжки
+
+Компонент врага хранит путь:
 
 ```aethryn
 component Enemy {
     speed: 2.4
-    avoidTimer: 0.0
-    avoidSign: 1.0
-    ...
-}
-
-if ai.avoidTimer <= 0.0 {
-    if rightClear >= leftClear { ai.avoidSign = 1.0 }
-    else { ai.avoidSign = -1.0 }
-    ai.avoidTimer = 0.7
+    damage: 9
+    attackRange: 1.8
+    attackTimer: 0.0
+    repathTimer: 0.0
+    jumpTimer: 0.0
+    pathIndex: 0
+    path: []
 }
 ```
 
-## 7.3. Прыжок через низкое препятствие
-
-Нужно проверить не только «есть стена», но и её высоту.
+Пересчёт пути и движение:
 
 ```aethryn
-if grounded {
-    let front = pos + desired * 1.30
-    let topHit = physics.raycast(
-        vec3(front.x, pos.y + 2.8, front.z),
-        vec3(0, -1, 0), 5.0, enemy)
+ai.repathTimer -= dt
+if ai.repathTimer <= 0 {
+    ai.path = nav.path(pos, player.position)
+    ai.pathIndex = 0
+    ai.repathTimer = 0.65
+}
 
-    if topHit.hit {
-        let feetY = pos.y - 0.9
-        let obstacleTop = topHit.point.y
-        if obstacleTop > feetY + 0.15 && obstacleTop <= feetY + 1.30 {
+while ai.pathIndex < ai.path.length {
+    let wp = ai.path[ai.pathIndex]
+    let dx = wp.pos.x - pos.x
+    let dz = wp.pos.z - pos.z
+
+    if abs(dx) + abs(dz) < 0.65 {
+        ai.pathIndex += 1
+    } else {
+        let dir = normalize(vec3(dx, 0, dz))
+        rb.velocity.x = dir.x * ai.speed
+        rb.velocity.z = dir.z * ai.speed
+
+        if wp.jump && grounded && ai.jumpTimer <= 0 {
             rb.velocity.y = 7.2
+            ai.jumpTimer = 0.9
         }
+        break
     }
 }
 ```
 
-- `LowCover` высотой 1.2 — перепрыгивается.
-- Ящик высотой 2.0 — нет, враг обойдёт.
-- Стена высотой 6 — нет.
+Атака — только при прямой видимости:
+
+```aethryn
+let los = physics.raycast(
+    pos + vec3(0, 0.2, 0),
+    normalize(toPlayer),
+    dist + 0.2,
+    enemy)
+
+if los.hit && los.entity == player {
+    // атаковать
+}
+```
 
 ## 7.4. Волны
 
@@ -932,10 +968,31 @@ fn new_game(autoStart) {
 
 `load_scene` очищает мир и заново создаёт сцену. `on start` повторно не вызывается.
 
+## 9.4. Сохранения
+
+```aethryn
+on key("F5") {
+    save.write("slot1", "health", health)
+    save.write("slot1", "score", score)
+    save.write("slot1", "pos", player.get("Transform").position)
+}
+
+on key("F9") {
+    if !save.exists("slot1") { return }
+
+    health = save.read("slot1", "health", 100)
+    score = save.read("slot1", "score", 0)
+    player.get("Transform").position = save.read("slot1", "pos", vec3(0, 1, 0))
+}
+```
+
+Файлы появятся в `.aethryn_saves/slot1.aesave.json`.
+
 ### Упражнение
 
 - Добавьте паузу по `Escape` и возобновление по ЛКМ.
 - После смерти покажите итоговый счёт.
+- Добавьте сохранение патронов и номера волны.
 
 ---
 
@@ -1023,6 +1080,25 @@ Mesh { asset: "assets/pyramid.obj", color: rgb(0.95, 0.72, 0.3) }
 ```
 
 Путь считается от каталога `.ae`-файла.
+
+Текстура:
+
+```aethryn
+Mesh {
+    asset: "assets/pyramid.obj"
+    texture: "assets/checker.png"
+    color: rgb(1, 1, 1)
+}
+```
+
+Или явный компонент `Model`:
+
+```aethryn
+Model {
+    path: "assets/pyramid.obj"
+    texture: "assets/checker.png"
+}
+```
 
 ## 11.2. Импорт в `.aemesh`
 
@@ -1211,21 +1287,20 @@ git push -u origin main
 
 Идеи для развития:
 
-1. Текстуры и материалы.
+1. Нормал-мапы и PBR-материалы.
 2. Тени и несколько источников света.
 3. Звук.
 4. Анимации.
-5. A* pathfinding для врагов.
-6. Сохранения.
-7. Редактор сцены или предпросмотр.
-8. Сетевой режим.
+5. Динамические препятствия в A*.
+6. Редактор сцены или предпросмотр.
+7. Сетевой режим.
 
 Ограничения текущей версии:
 
 - физика без вращательной динамики;
-- нет текстур/теней/звука;
+- нет теней, звука и анимаций;
 - HUD-шрифт только ASCII;
-- ИИ обходит препятствия локально, без полноценного A*.
+- A* использует фиксированную сетку 1 метр и только статические препятствия.
 
 ---
 

@@ -2,7 +2,7 @@
 
 - **[Пошаговый гайд](tutorial.md)** — уроки от установки до FPS и публикации.
 - [Быстрый старт](quickstart.md) — зависимости, сборка, первый запуск.
-- [Язык AETHRYN](language.md) — синтаксис, типы, события, примеры.
+- [Язык AETHRYN](language/README.md) — синтаксис, типы, события, команды и примеры.
 - [API](api.md) — компоненты, функции, модули.
 - [Архитектура](engine.md) — как устроены интерпретатор, ECS, физика, рендер и asset pipeline.
 - [CLI](cli.md) — все команды и флаги.
@@ -10,4 +10,4 @@
 - [FAQ](faq.md) — что можно делать, что поддерживается, ограничения и планы.
 - [FPS-игра «Breach»](../games/fps/README.md) — готовый шутер от первого лица.
 
-Начните с [quickstart.md](quickstart.md), затем откройте [language.md](language.md) и [api.md](api.md).
+Начните с [quickstart.md](quickstart.md), затем откройте [раздел языка](language/README.md) и [api.md](api.md).

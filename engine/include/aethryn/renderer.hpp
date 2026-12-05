@@ -20,7 +20,7 @@ public:
 
     bool init(const Config& config, std::string& error);
     void shutdown();
-    bool processEvents(InputState& input, bool& quit);
+    bool processEvents(InputState& input, MenuState& menu, bool& quit);
     void beginFrame(const Config& config);
     void render(World& world, const CameraState& camera, const LightState& light,
                 const HudState& hud, const std::string& assetRoot, float ambient);

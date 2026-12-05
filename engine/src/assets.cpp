@@ -9,6 +9,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "stb_image.h"
+
 namespace aethryn {
 
 namespace {
@@ -26,8 +28,10 @@ std::string lowerExtension(const std::filesystem::path& path) {
 void addQuad(MeshData& mesh, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& normal) {
     const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
     const Vec3 points[4] = {a, b, c, d};
-    for (const Vec3& p : points) {
-        mesh.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z});
+    const float uvs[4][2] = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
+    for (int i = 0; i < 4; ++i) {
+        const Vec3& p = points[i];
+        mesh.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z, uvs[i][0], uvs[i][1]});
     }
     mesh.indices.insert(mesh.indices.end(), {base + 0, base + 1, base + 2, base + 0, base + 2, base + 3});
 }
@@ -59,7 +63,7 @@ bool writeAemesh(const MeshData& mesh, const std::string& path, std::string& err
     AemeshHeader header{};
     std::memcpy(header.magic, "AEMESH1", 7);
     header.magic[7] = '\0';
-    header.version = 1;
+    header.version = 2;
     header.vertexCount = static_cast<uint32_t>(mesh.vertices.size());
     header.indexCount = static_cast<uint32_t>(mesh.indices.size());
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
@@ -74,6 +78,11 @@ bool writeAemesh(const MeshData& mesh, const std::string& path, std::string& err
     return true;
 }
 
+struct LegacyMeshVertex {
+    float px, py, pz;
+    float nx, ny, nz;
+};
+
 bool readAemesh(const std::string& path, MeshData& out, std::string& error) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -86,7 +95,7 @@ bool readAemesh(const std::string& path, MeshData& out, std::string& error) {
         error = "'" + path + "' is not a valid .aemesh file";
         return false;
     }
-    if (header.version != 1) {
+    if (header.version != 1 && header.version != 2) {
         error = "unsupported .aemesh version in '" + path + "'";
         return false;
     }
@@ -96,8 +105,18 @@ bool readAemesh(const std::string& path, MeshData& out, std::string& error) {
     }
     out.vertices.resize(header.vertexCount);
     out.indices.resize(header.indexCount);
-    in.read(reinterpret_cast<char*>(out.vertices.data()),
-            static_cast<std::streamsize>(out.vertices.size() * sizeof(MeshVertex)));
+    if (header.version == 1) {
+        std::vector<LegacyMeshVertex> legacy(header.vertexCount);
+        in.read(reinterpret_cast<char*>(legacy.data()),
+                static_cast<std::streamsize>(legacy.size() * sizeof(LegacyMeshVertex)));
+        for (size_t i = 0; i < legacy.size(); ++i) {
+            out.vertices[i] = MeshVertex{legacy[i].px, legacy[i].py, legacy[i].pz,
+                                         legacy[i].nx, legacy[i].ny, legacy[i].nz, 0.0f, 0.0f};
+        }
+    } else {
+        in.read(reinterpret_cast<char*>(out.vertices.data()),
+                static_cast<std::streamsize>(out.vertices.size() * sizeof(MeshVertex)));
+    }
     in.read(reinterpret_cast<char*>(out.indices.data()),
             static_cast<std::streamsize>(out.indices.size() * sizeof(uint32_t)));
     if (!in) {
@@ -117,6 +136,7 @@ bool parseObj(const std::string& path, MeshData& out, std::string& error) {
 
     std::vector<Vec3> positions;
     std::vector<Vec3> normals;
+    std::vector<std::pair<float, float>> texcoords;
     std::string line;
     int lineNumber = 0;
 
@@ -141,9 +161,19 @@ bool parseObj(const std::string& path, MeshData& out, std::string& error) {
                 return false;
             }
             normals.push_back(n);
+        } else if (tag == "vt") {
+            float u = 0.0f;
+            float v = 0.0f;
+            if (!(stream >> u)) {
+                error = "invalid texture coordinate on line " + std::to_string(lineNumber);
+                return false;
+            }
+            stream >> v;
+            texcoords.emplace_back(u, v);
         } else if (tag == "f") {
             struct Corner {
                 int positionIndex = -1;
+                int texcoordIndex = -1;
                 int normalIndex = -1;
             };
             std::vector<Corner> corners;
@@ -167,6 +197,12 @@ bool parseObj(const std::string& path, MeshData& out, std::string& error) {
                     corner.positionIndex = positionIndex > 0
                         ? positionIndex - 1
                         : static_cast<int>(positions.size()) + positionIndex;
+                    if (parts.size() >= 2 && !parts[1].empty()) {
+                        int texcoordIndex = std::stoi(parts[1]);
+                        corner.texcoordIndex = texcoordIndex > 0
+                            ? texcoordIndex - 1
+                            : static_cast<int>(texcoords.size()) + texcoordIndex;
+                    }
                     if (parts.size() >= 3 && !parts[2].empty()) {
                         int normalIndex = std::stoi(parts[2]);
                         corner.normalIndex = normalIndex > 0
@@ -200,7 +236,13 @@ bool parseObj(const std::string& path, MeshData& out, std::string& error) {
                     normal = normals[static_cast<size_t>(corner.normalIndex)].normalized();
                 }
                 const Vec3& p = positions[static_cast<size_t>(corner.positionIndex)];
-                out.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z});
+                float u = 0.0f;
+                float v = 0.0f;
+                if (corner.texcoordIndex >= 0 && corner.texcoordIndex < static_cast<int>(texcoords.size())) {
+                    u = texcoords[static_cast<size_t>(corner.texcoordIndex)].first;
+                    v = texcoords[static_cast<size_t>(corner.texcoordIndex)].second;
+                }
+                out.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z, u, v});
             }
             for (size_t i = 1; i + 1 < corners.size(); ++i) {
                 out.indices.push_back(base);
@@ -262,7 +304,7 @@ MeshData makeSphereMesh(int segments, int rings) {
             const float phi = u * 2.0f * kPi;
             const Vec3 normal{std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi)};
             const Vec3 p = normal * kRadius;
-            mesh.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z});
+            mesh.vertices.push_back(MeshVertex{p.x, p.y, p.z, normal.x, normal.y, normal.z, u, 1.0f - v});
         }
     }
     for (int y = 0; y < rings; ++y) {
@@ -297,20 +339,49 @@ MeshData makeCylinderMesh(int segments) {
         addQuad(mesh, {p0.x, -0.5f, p0.z}, {p1.x, -0.5f, p1.z},
                 {p1.x, 0.5f, p1.z}, {p0.x, 0.5f, p0.z}, (n0 + n1).normalized());
 
+        const float cu0 = 0.5f + 0.5f * std::cos(a0);
+        const float cv0 = 0.5f + 0.5f * std::sin(a0);
+        const float cu1 = 0.5f + 0.5f * std::cos(a1);
+        const float cv1 = 0.5f + 0.5f * std::sin(a1);
+
         const uint32_t centerBottom = static_cast<uint32_t>(mesh.vertices.size());
-        mesh.vertices.push_back(MeshVertex{0, -0.5f, 0, 0, -1, 0});
-        mesh.vertices.push_back(MeshVertex{p0.x, -0.5f, p0.z, 0, -1, 0});
-        mesh.vertices.push_back(MeshVertex{p1.x, -0.5f, p1.z, 0, -1, 0});
+        mesh.vertices.push_back(MeshVertex{0, -0.5f, 0, 0, -1, 0, 0.5f, 0.5f});
+        mesh.vertices.push_back(MeshVertex{p0.x, -0.5f, p0.z, 0, -1, 0, cu0, cv0});
+        mesh.vertices.push_back(MeshVertex{p1.x, -0.5f, p1.z, 0, -1, 0, cu1, cv1});
         mesh.indices.insert(mesh.indices.end(), {centerBottom, centerBottom + 2, centerBottom + 1});
 
         const uint32_t centerTop = static_cast<uint32_t>(mesh.vertices.size());
-        mesh.vertices.push_back(MeshVertex{0, 0.5f, 0, 0, 1, 0});
-        mesh.vertices.push_back(MeshVertex{p0.x, 0.5f, p0.z, 0, 1, 0});
-        mesh.vertices.push_back(MeshVertex{p1.x, 0.5f, p1.z, 0, 1, 0});
+        mesh.vertices.push_back(MeshVertex{0, 0.5f, 0, 0, 1, 0, 0.5f, 0.5f});
+        mesh.vertices.push_back(MeshVertex{p0.x, 0.5f, p0.z, 0, 1, 0, cu0, cv0});
+        mesh.vertices.push_back(MeshVertex{p1.x, 0.5f, p1.z, 0, 1, 0, cu1, cv1});
         mesh.indices.insert(mesh.indices.end(), {centerTop, centerTop + 1, centerTop + 2});
     }
     mesh.source = "<cylinder>";
     return mesh;
+}
+
+bool loadImageFile(const std::string& path, ImageData& out, std::string& error) {
+    out = ImageData{};
+    stbi_set_flip_vertically_on_load(1);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(path.c_str(), &width, &height, &channels, 4);
+    if (!pixels) {
+        const char* reason = stbi_failure_reason();
+        error = "cannot load texture '" + path + "'" + (reason ? std::string(": ") + reason : "");
+        return false;
+    }
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+        stbi_image_free(pixels);
+        error = "texture '" + path + "' has invalid dimensions";
+        return false;
+    }
+    out.width = width;
+    out.height = height;
+    out.rgba.assign(pixels, pixels + static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+    stbi_image_free(pixels);
+    return true;
 }
 
 bool loadMeshFile(const std::string& path, MeshData& out, std::string& error) {

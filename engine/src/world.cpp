@@ -32,6 +32,13 @@ std::map<std::string, Value> colliderDefaults() {
         {"size", Value::fromVec3({1.0f, 1.0f, 1.0f})},
         {"radius", Value::fromNumber(0.5)},
         {"offset", Value::fromVec3({0.0f, 0.0f, 0.0f})},
+        {"axis_x", Value::fromVec3({1.0f, 0.0f, 0.0f})},
+        {"axis_y", Value::fromVec3({0.0f, 1.0f, 0.0f})},
+        {"axis_z", Value::fromVec3({0.0f, 0.0f, 1.0f})},
+        {"asset", Value::fromString("")},
+        {"friction", Value::fromNumber(-1.0)},
+        {"side_friction", Value::fromNumber(0.0)},
+        {"direction", Value::fromString("north")},
         {"trigger", Value::fromBool(false)},
         {"enabled", Value::fromBool(true)},
     };
@@ -41,7 +48,17 @@ std::map<std::string, Value> meshDefaults() {
     return {
         {"primitive", Value::fromString("cube")},
         {"asset", Value::fromString("")},
+        {"texture", Value::fromString("")},
         {"color", Value::fromColor({0.78f, 0.82f, 0.90f, 1.0f})},
+        {"visible", Value::fromBool(true)},
+    };
+}
+
+std::map<std::string, Value> modelDefaults() {
+    return {
+        {"path", Value::fromString("")},
+        {"texture", Value::fromString("")},
+        {"color", Value::fromColor({1.0f, 1.0f, 1.0f, 1.0f})},
         {"visible", Value::fromBool(true)},
     };
 }
@@ -53,6 +70,7 @@ World::World() {
     templates_["Rigidbody"] = rigidbodyDefaults();
     templates_["Collider"] = colliderDefaults();
     templates_["Mesh"] = meshDefaults();
+    templates_["Model"] = modelDefaults();
 }
 
 Entity* World::create(const std::string& name, const std::string& prefab) {
@@ -152,7 +170,8 @@ bool World::hasTemplate(const std::string& name) const {
 }
 
 bool World::isBuiltIn(const std::string& name) const {
-    return name == "Transform" || name == "Rigidbody" || name == "Collider" || name == "Mesh";
+    return name == "Transform" || name == "Rigidbody" || name == "Collider" ||
+           name == "Mesh" || name == "Model";
 }
 
 bool World::registerTemplate(const std::string& name, std::map<std::string, Value> defaults, std::string* error) {

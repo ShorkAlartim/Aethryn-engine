@@ -4,6 +4,7 @@
 #include "aethryn/common.hpp"
 #include "aethryn/errors.hpp"
 #include "aethryn/input.hpp"
+#include "aethryn/net.hpp"
 #include "aethryn/value.hpp"
 #include "aethryn/world.hpp"
 
@@ -16,14 +17,22 @@
 namespace aethryn {
 
 class Physics;
+class SaveManager;
+class NavGrid;
 
 class Interpreter {
 public:
     Interpreter(World& world, Physics& physics, InputState& input, CameraState& camera,
-                LightState& light, HudState& hud);
+                LightState& light, HudState& hud, SaveManager& saves, NavGrid& nav);
 
     void load(std::unique_ptr<Program> program);
     const Program* program() const { return program_.get(); }
+
+    void setNetOptions(std::string mode, std::string peer, int port) {
+        netMode_ = std::move(mode);
+        netPeer_ = std::move(peer);
+        netPort_ = port;
+    }
 
     void applyConfig(Config& config);
     void loadFirstScene();
@@ -57,6 +66,12 @@ private:
     CameraState& camera_;
     LightState& light_;
     HudState& hud_;
+    SaveManager& saves_;
+    NavGrid& nav_;
+    Net net_;
+    std::string netMode_;
+    std::string netPeer_ = "127.0.0.1";
+    int netPort_ = 7777;
 
     std::unique_ptr<Program> program_;
     std::vector<Scope> scopes_;

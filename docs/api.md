@@ -1,6 +1,6 @@
 # API AETHRYN
 
-Здесь собраны встроенные компоненты, функции и модули. Синтаксис языка описан в [language.md](language.md).
+Здесь собраны встроенные компоненты, функции и модули. Синтаксис языка описан в [разделе о языке](language/README.md).
 
 ---
 
@@ -112,10 +112,17 @@ Rigidbody {
 
 ```aethryn
 Collider {
-    shape: "box"          // "box" | "sphere"
-    size: vec3(1, 1, 1)   // локальный размер box
+    shape: "box"          // "box" | "sphere" | "slope" | "obb" | "mesh" | "hull"
+    size: vec3(1, 1, 1)   // локальный размер box/slope
     radius: 0.5           // локальный радиус sphere
     offset: vec3(0, 0, 0)
+    direction: "north"    // для slope: north/south/east/west
+    axis_x: vec3(1, 0, 0) // obb: локальные оси
+    axis_y: vec3(0, 1, 0)
+    axis_z: vec3(0, 0, 1)
+    asset: ""             // mesh/hull: путь к .obj (или Model.path)
+    friction: -1.0        // -1 = использовать Rigidbody.friction
+    side_friction: 0.0    // трение боковых граней
     trigger: false
     enabled: true
 }
@@ -124,9 +131,12 @@ Collider {
 | Поле | Тип | По умолчанию |
 |---|---|---|
 | `shape` | string | `"box"` |
+| `asset` | string | `""` |
 | `size` | vec3 | `(1, 1, 1)` |
 | `radius` | number | `0.5` |
 | `offset` | vec3 | `(0, 0, 0)` |
+| `friction` | number | `-1.0` |
+| `side_friction` | number | `0.0` |
 | `trigger` | bool | `false` |
 | `enabled` | bool | `true` |
 
@@ -134,6 +144,13 @@ Collider {
 
 - box: половина размера = `abs(size * scale) / 2`;
 - sphere: радиус = `radius * max(scale.x, scale.y, scale.z)`.
+
+Трение:
+
+- при боковом контакте (горизонтальная нормаль) используется `side_friction`;
+- по умолчанию `side_friction: 0.0` — боковые грани не тормозят;
+- сверху/снизу используется `friction` (или `Rigidbody.friction`, если `Collider.friction: -1`);
+- стены в FPS имеют `friction: 0.0`.
 
 Триггеры не расталкивают тела, а вызывают `on trigger(a, b)` при входе.
 
@@ -145,6 +162,7 @@ Collider {
 Mesh {
     primitive: "cube"   // "cube" | "sphere" | "plane" | "cylinder"
     asset: ""           // путь к .obj или .aemesh
+    texture: ""         // путь к PNG/JPG
     color: rgb(0.8, 0.8, 0.9)
     visible: true
 }
@@ -154,6 +172,7 @@ Mesh {
 |---|---|---|
 | `primitive` | string | `"cube"` |
 | `asset` | string | `""` |
+| `texture` | string | `""` |
 | `color` | color | светло-серый |
 | `visible` | bool | `true` |
 
@@ -161,7 +180,26 @@ Mesh {
 
 Метод `set_color(color)`.
 
-> Текстуры, нормал-мапы и прозрачность пока не поддерживаются. Альфа-канал цвета игнорируется.
+`texture` — путь к PNG/JPG относительно каталога скрипта. Цвет `color` умножается
+на текстуру, поэтому белый цвет оставляет текстуру без изменений.
+
+### `Model`
+
+Явный визуальный компонент для внешней модели:
+
+```aethryn
+Model {
+    path: "assets/statue.obj"
+    texture: "assets/statue.png"
+    color: rgb(1, 1, 1)
+    visible: true
+}
+```
+
+`path` может указывать на `.obj` или `.aemesh`. В отличие от `Mesh`, у `Model`
+нет `primitive`; пустой `path` ничего не рисует.
+
+> Нормал-мапы, прозрачность и анимации пока не поддерживаются. Альфа-канал цвета игнорируется.
 
 ---
 
@@ -235,6 +273,8 @@ assert(condition, "message")
 assert(condition)               // "assertion failed"
 let t = type_of(value)          // "number", "vec3", "entity", ...
 let s = str(value)              // строковое представление
+let parts = split("a b c", " ") // массив строк
+let n = to_number("12.5")       // число; 0 при ошибке
 ```
 
 ### Значения
@@ -475,15 +515,156 @@ HUD рисуется поверх 3D-сцены отдельным экранн�
 
 ---
 
-## 12. Модуль `engine`
+## 12. Модуль `nav`
+
+Навигационная сетка и A*.
 
 ```aethryn
-engine.quit() // то же самое, что quit()
+nav.build(origin, size, cellSize, agentRadius, maxJumpHeight)
+let path = nav.path(from, to)
+nav.ready()
+nav.cell_size()
+nav.blocked(point)
+nav.jumpable(point)
+nav.clear()
+```
+
+```aethryn
+on start {
+    nav.build(vec3(-22, 0, -22), vec3(44, 0, 44), 1.0, 0.45, 1.35)
+}
+
+on update(dt) {
+    let path = nav.path(enemyPos, playerPos)
+    for point in path {
+        // point.pos — следующая точка
+        // point.jump — нужно ли прыгнуть
+    }
+}
+```
+
+`nav.path` возвращает массив объектов `{ pos: vec3, jump: bool }`.
+
+Сетка строится по статическим коллайдерам:
+
+- стены/ящики/колонны — заблокированные клетки;
+- низкие укрытия — jump-клетки;
+- динамические тела и триггеры игнорируются;
+- препятствия раздуваются на `agentRadius`;
+- поиск — 8-направленный A* без срезания углов.
+
+## 13. Модуль `save`
+
+Сохранения — JSON-файлы в каталоге `.aethryn_saves` рядом со скриптом/приложением.
+
+```aethryn
+save.write("breach", "score", score)
+save.write("breach", "player_pos", player.get("Transform").position)
+save.write("breach", "data", { hp: 100, items: [1, 2, 3] })
+
+let score = save.read("breach", "score", 0)
+let pos = save.read("breach", "player_pos", vec3(0, 0, 0))
+let hasScore = save.has("breach", "score")
+let hasSlot = save.exists("breach")
+
+save.erase("breach", "score")
+save.clear("breach")
+print(save.path("breach"))
+```
+
+Поддерживаются значения: `nil`, `bool`, `number`, `string`, `vec3`, `color`,
+массивы и объекты. `entity` и `component` сохранять нельзя.
+
+Слот — только буквы, цифры, `_` и `-`, до 64 символов.
+
+## 14. Модуль `engine`
+
+```aethryn
+engine.quit()
+engine.net_mode()   // "", "host" или "client" (из --host/--join)
+engine.net_peer()   // IP для --join
+engine.net_port()   // порт (по умолчанию 7777) // то же самое, что quit()
 ```
 
 ---
 
-## 13. Ограничения значений и ошибки
+## 15. Модуль `net`
+
+UDP-транспорт клиент–сервер. Модуль не объект: `let n = net` не сработает.
+Сервер может быть отдельным процессом (см. `games/fps/server.py`); клиент
+подключается к одному адресу, а сервер рассылает состояние всем игрокам.
+
+```aethryn
+net.host(port)            // занять UDP-порт, роль "host"
+net.join("127.0.0.1", port) // подключиться к хосту
+net.connected()           // bool
+net.started()             // bool
+net.role()                // "host" | "client" | ""
+net.peer()                // IP второй стороны
+net.send("S 1 2 3")       // bool
+net.poll()                // следующее сообщение или ""
+net.error()               // последняя ошибка
+net.close()
+```
+
+Пример:
+
+```aethryn
+if net.host(7777) {
+    // ждём клиента
+}
+let msg = net.poll()
+while msg != "" {
+    let parts = split(msg, " ")
+    msg = net.poll()
+}
+```
+
+Соединение устанавливается автоматически: клиент периодически отправляет
+`HELLO`, сервер отвечает `WELCOME`. Сообщения `HELLO`/`WELCOME` в
+`net.poll()` не попадают. Доставка UDP не гарантируется; игровые состояния
+нужно отправлять повторно. `net.host()` остаётся для простых 1-на-1 сцен;
+игра использует `net.join()` и внешний сервер.
+
+## 16. Модуль `menu`
+
+Встроенное меню подключения, которое рисует движок. Поля и кнопки
+обрабатываются мышью, `Tab`, `Enter` и `Backspace`; скрипт только читает
+результат.
+
+```aethryn
+menu.open("127.0.0.1", 7777)
+menu.open()                  // открыть с текущими значениями
+menu.close()
+menu.visible()
+menu.server()                // строка
+menu.port()                  // число
+menu.set_server("10.0.0.5")
+menu.set_port(7777)
+menu.status("CONNECTING...")
+menu.connect_requested()     // нажата CONNECT
+menu.resume_requested()      // нажата RESUME / Escape
+menu.clear_actions()
+```
+
+Пример обработки в `on update`:
+
+```aethryn
+if menu.resume_requested() {
+    menu.clear_actions()
+    menu.close()
+    paused = false
+}
+if menu.connect_requested() {
+    let ip = menu.server()
+    let port = menu.port()
+    menu.clear_actions()
+    menu.close()
+    connect_to_server(ip, port)
+}
+```
+
+## 17. Ограничения значений и ошибки
 
 - Числа — double. При выводе используется точность до 6 знаков.
 - `nil` — единственное «пустое» значение. Слова `null` нет.

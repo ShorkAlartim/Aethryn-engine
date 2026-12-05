@@ -3,10 +3,12 @@
 #include "aethryn/errors.hpp"
 #include "aethryn/input.hpp"
 #include "aethryn/interpreter.hpp"
+#include "aethryn/nav.hpp"
 #include "aethryn/lexer.hpp"
 #include "aethryn/parser.hpp"
 #include "aethryn/physics.hpp"
 #include "aethryn/renderer.hpp"
+#include "aethryn/save.hpp"
 #include "aethryn/world.hpp"
 
 #include <algorithm>
@@ -33,7 +35,22 @@ public:
         : scriptPath_(std::move(scriptPath)), options_(std::move(options)) {}
 
     int run(std::unique_ptr<Program> program) {
-        Interpreter interpreter(world_, physics_, input_, camera_, light_, hud_);
+        assetRoot_ = options_.assetRoot;
+        if (assetRoot_.empty()) {
+            const std::filesystem::path path(scriptPath_);
+            assetRoot_ = path.has_parent_path() ? path.parent_path().string() : ".";
+        }
+
+        physics_.assetRoot = assetRoot_;
+
+        const std::filesystem::path scriptDirectory = [&]() {
+            const std::filesystem::path path(scriptPath_);
+            return path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+        }();
+        saves_.setDirectory((scriptDirectory / ".aethryn_saves").string());
+
+        Interpreter interpreter(world_, physics_, input_, camera_, light_, hud_, saves_, nav_);
+        interpreter.setNetOptions(options_.netMode, options_.netPeer, options_.netPort);
 
         try {
             interpreter.load(std::move(program));
@@ -44,12 +61,6 @@ public:
         }
 
         physics_.gravity = config_.gravity;
-
-        assetRoot_ = options_.assetRoot;
-        if (assetRoot_.empty()) {
-            const std::filesystem::path path(scriptPath_);
-            assetRoot_ = path.has_parent_path() ? path.parent_path().string() : ".";
-        }
 
         if (!options_.headless) {
             std::string error;
@@ -114,14 +125,16 @@ private:
 
         while (!quit && !interpreter.quitRequested()) {
             input_.newFrame();
-            if (!renderer_.processEvents(input_, quit)) break;
+            if (!renderer_.processEvents(input_, hud_.menu, quit)) break;
             if (quit) break;
 
-            for (const std::string& key : input_.pressedKeyNames()) {
-                interpreter.dispatchKey(key);
-                if (interpreter.quitRequested()) {
-                    quit = true;
-                    break;
+            if (!hud_.menu.visible) {
+                for (const std::string& key : input_.pressedKeyNames()) {
+                    interpreter.dispatchKey(key);
+                    if (interpreter.quitRequested()) {
+                        quit = true;
+                        break;
+                    }
                 }
             }
             if (quit) break;
@@ -192,6 +205,8 @@ private:
     CameraState camera_;
     LightState light_;
     HudState hud_;
+    SaveManager saves_;
+    NavGrid nav_;
     Renderer renderer_;
     std::string assetRoot_;
 };

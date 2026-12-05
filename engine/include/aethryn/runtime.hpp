@@ -12,6 +12,9 @@ struct RunOptions {
     int maxFrames = 0; // 0 = unlimited (300 in headless mode unless the script calls quit())
     bool verbose = false;
     std::string assetRoot;
+    std::string netMode; // "", "host" or "client"
+    std::string netPeer = "127.0.0.1";
+    int netPort = 7777;
 };
 
 std::unique_ptr<Program> parseSource(const std::string& source);

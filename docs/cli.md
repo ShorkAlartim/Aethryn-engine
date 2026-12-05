@@ -79,7 +79,7 @@ aethryn check <game.ae>
 ## `aethryn build`
 
 ```bash
-aethryn build <game.ae> [-o <app>] [--copy-assets]
+aethryn build <game.ae> [-o <app>] [--copy-assets] [--obfuscate]
 ```
 
 Собирает standalone-приложение:
@@ -87,7 +87,8 @@ aethryn build <game.ae> [-o <app>] [--copy-assets]
 - копирует исполняемый файл движка;
 - встраивает исходник `.ae` в конец файла;
 - при `--copy-assets` копирует `<script_dir>/assets` рядом с результатом;
-- на Linux выставляет права на исполнение.
+- на Linux выставляет права на исполнение;
+- при `--obfuscate` минифицирует скрипт и шифрует встроенный payload.
 
 Пример:
 
@@ -96,16 +97,50 @@ aethryn build examples/assets_demo.ae -o dist/assets_demo --copy-assets
 ./dist/assets_demo
 ```
 
+С обфускацией:
+
+```bash
+aethryn build games/fps/game.ae -o dist/breach --copy-assets --obfuscate
+```
+
 По умолчанию имя результата — имя скрипта без расширения (на Windows с `.exe`).
 
 Ограничения:
 
 - ассеты не встраиваются в бинарник;
-- исходный код игры можно извлечь из файла;
+- без `--obfuscate` исходный код игры можно извлечь из файла;
+- с `--obfuscate` код минифицируется и шифруется, но это не криптографическая
+  защита: ключ находится в бинарнике, и мотивированный исследователь может
+  восстановить логику;
 - размер приложения включает весь движок;
 - на Windows рядом с `.exe` нужна `SDL2.dll` (и при необходимости другие runtime-DLL).
 
 ---
+
+## `aethryn obfuscate`
+
+```bash
+aethryn obfuscate <game.ae> [-o <output.ae>]
+```
+
+Создаёт минифицированную версию скрипта:
+
+- удаляет комментарии и лишние пробелы;
+- сохраняет строковые литералы;
+- проверяет исходник и результат парсером.
+
+Пример:
+
+```bash
+aethryn obfuscate games/fps/game.ae -o build/game.obfuscated.ae
+aethryn run build/game.obfuscated.ae
+```
+
+Для standalone-сборки используйте `aethryn build ... --obfuscate`: тогда
+минифицированный скрипт ещё и шифруется внутри исполняемого файла.
+
+Минус обфускации: после минификации все ошибки указывают на одну строку.
+Отлаживайте обычную версию скрипта, а обфусцируйте только релиз.
 
 ## `aethryn import`
 

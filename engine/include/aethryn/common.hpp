@@ -125,6 +125,17 @@ struct Config {
     bool showStats = false;
 };
 
+struct MenuState {
+    bool visible = false;
+    std::string title = "MULTIPLAYER";
+    std::string server = "127.0.0.1";
+    int port = 7777;
+    int focus = 0; // 0 = server, 1 = port, 2 = connect, 3 = resume
+    bool connectRequested = false;
+    bool resumeRequested = false;
+    std::string status;
+};
+
 struct HudState {
     bool visible = false;
     bool crosshair = false;
@@ -136,6 +147,7 @@ struct HudState {
     int wave = 0;
     float hitMarker = 0.0f;
     std::string message;
+    MenuState menu;
 };
 
 std::string toString(const Vec3& v);

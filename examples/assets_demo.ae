@@ -26,13 +26,13 @@ scene Main {
 
     entity Ground {
         Transform { position: vec3(0, -0.5, 0), scale: vec3(16, 1, 16) }
-        Mesh { primitive: "cube", color: rgb(0.15, 0.19, 0.17) }
+        Mesh { primitive: "cube", texture: "assets/checker.png", color: rgb(0.55, 0.65, 0.60) }
         Collider { shape: "box", size: vec3(1, 1, 1) }
     }
 
     entity Pyramid {
         Transform { position: vec3(0, 0, 0), scale: vec3(1.8, 1.8, 1.8) }
-        Mesh { asset: "assets/pyramid.obj", color: rgb(0.95, 0.72, 0.30) }
+        Model { path: "assets/pyramid.obj", color: rgb(0.95, 0.72, 0.30) }
     }
 
     entity Pedestal {

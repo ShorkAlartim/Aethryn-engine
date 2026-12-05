@@ -26,6 +26,7 @@ struct RayHit {
 class Physics {
 public:
     Vec3 gravity{0.0f, -9.81f, 0.0f};
+    std::string assetRoot;
 
     void step(World& world, double dt, std::vector<CollisionEvent>& events);
     bool raycast(World& world, const Vec3& origin, const Vec3& direction,

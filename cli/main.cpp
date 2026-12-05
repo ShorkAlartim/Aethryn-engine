@@ -2,8 +2,11 @@
 #include "aethryn/errors.hpp"
 #include "aethryn/input.hpp"
 #include "aethryn/interpreter.hpp"
+#include "aethryn/lexer.hpp"
+#include "aethryn/nav.hpp"
 #include "aethryn/physics.hpp"
 #include "aethryn/runtime.hpp"
+#include "aethryn/save.hpp"
 #include "aethryn/world.hpp"
 
 #include <algorithm>
@@ -27,8 +30,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.1.1";
 constexpr const char* kEmbeddedMagic = "AETHBIN1";
+constexpr const char* kEmbeddedMagicObfuscated = "AETHBIN2";
 
 #pragma pack(push, 1)
 struct EmbeddedFooter {
@@ -51,6 +55,117 @@ std::string jsonEscape(const std::string& value) {
         }
     }
     return result;
+}
+
+
+bool isWordToken(aethryn::TokenType type) {
+    return type == aethryn::TokenType::Identifier ||
+           type == aethryn::TokenType::Keyword ||
+           type == aethryn::TokenType::Number;
+}
+
+bool isOperatorToken(aethryn::TokenType type) {
+    using T = aethryn::TokenType;
+    switch (type) {
+        case T::Dot:
+        case T::DotDot:
+        case T::DotDotLess:
+        case T::Plus:
+        case T::Minus:
+        case T::Star:
+        case T::Slash:
+        case T::Percent:
+        case T::Assign:
+        case T::Equal:
+        case T::NotEqual:
+        case T::Less:
+        case T::LessEqual:
+        case T::Greater:
+        case T::GreaterEqual:
+        case T::AndAnd:
+        case T::OrOr:
+        case T::Bang:
+        case T::PlusAssign:
+        case T::MinusAssign:
+        case T::StarAssign:
+        case T::SlashAssign:
+        case T::PercentAssign:
+            return true;
+        default:
+            return false;
+    }
+}
+
+std::string escapeStringToken(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (char c : text) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"': out += "\\\""; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            case '\0': out += "\\0"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+std::string tokenText(const aethryn::Token& token) {
+    if (token.type == aethryn::TokenType::String) {
+        return "\"" + escapeStringToken(token.text) + "\"";
+    }
+    return token.text;
+}
+
+std::string minifySource(const std::string& source) {
+    aethryn::Lexer lexer(source);
+    std::vector<aethryn::Token> tokens = lexer.tokenize();
+    std::string out;
+    out.reserve(source.size() / 2);
+
+    aethryn::TokenType previousType = aethryn::TokenType::End;
+    std::string previousText;
+    bool first = true;
+
+    for (const aethryn::Token& token : tokens) {
+        if (token.type == aethryn::TokenType::End) break;
+        if (!first) {
+            bool separator = false;
+            if (isWordToken(previousType) && isWordToken(token.type)) {
+                separator = true;
+            } else if (isOperatorToken(previousType) && isOperatorToken(token.type)) {
+                separator = true;
+            } else if (previousType == aethryn::TokenType::Number &&
+                       (token.type == aethryn::TokenType::Dot ||
+                        token.type == aethryn::TokenType::DotDot)) {
+                separator = true;
+            } else if (previousType == aethryn::TokenType::Slash &&
+                       (token.type == aethryn::TokenType::Slash ||
+                        token.type == aethryn::TokenType::Star)) {
+                separator = true;
+            }
+            if (separator) out.push_back(' ');
+        }
+        out += tokenText(token);
+        previousType = token.type;
+        previousText = token.text;
+        first = false;
+    }
+    (void)previousText;
+    return out;
+}
+
+void xorPayload(std::string& data) {
+    uint32_t state = 0x9E3779B9u ^ static_cast<uint32_t>(data.size());
+    for (char& byte : data) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        byte = static_cast<char>(static_cast<unsigned char>(byte) ^ static_cast<unsigned char>(state & 0xFFu));
+    }
 }
 
 std::string readTextFile(const fs::path& path, std::string& error) {
@@ -96,7 +211,8 @@ std::string readEmbeddedScript(const std::string& executablePath) {
     in.seekg(end - static_cast<std::streamoff>(sizeof(EmbeddedFooter)));
     EmbeddedFooter footer{};
     in.read(reinterpret_cast<char*>(&footer), sizeof(footer));
-    if (!in || std::memcmp(footer.magic, kEmbeddedMagic, 8) != 0) return {};
+    const bool obfuscated = in && std::memcmp(footer.magic, kEmbeddedMagicObfuscated, 8) == 0;
+    if (!in || (!obfuscated && std::memcmp(footer.magic, kEmbeddedMagic, 8) != 0)) return {};
     const uint64_t maxScriptSize = 64ull * 1024ull * 1024ull;
     if (footer.size == 0 || footer.size > maxScriptSize) return {};
     const std::streamoff payloadStart = end - static_cast<std::streamoff>(sizeof(EmbeddedFooter)) -
@@ -106,6 +222,7 @@ std::string readEmbeddedScript(const std::string& executablePath) {
     std::string script(static_cast<size_t>(footer.size), '\0');
     in.read(script.data(), static_cast<std::streamsize>(script.size()));
     if (!in) return {};
+    if (obfuscated) xorPayload(script);
     return script;
 }
 
@@ -138,8 +255,10 @@ void printUsage() {
         "AETHRYN %s — игровой движок с собственным языком .ae\n\n"
         "Использование:\n"
         "  aethryn run <game.ae> [--headless] [--frames N] [--verbose] [--asset-root DIR]\n"
+        "               [--host | --join <ip>] [--port N]\n"
         "  aethryn check <game.ae>\n"
-        "  aethryn build <game.ae> [-o <app>] [--copy-assets]\n"
+        "  aethryn build <game.ae> [-o <app>] [--copy-assets] [--obfuscate]\n"
+        "  aethryn obfuscate <game.ae> [-o <output.ae>]\n"
         "  aethryn import <file|dir> [-o <output-dir>]\n"
         "  aethryn new <project-dir>\n"
         "  aethryn --version\n"
@@ -147,7 +266,8 @@ void printUsage() {
         "Примеры:\n"
         "  aethryn run examples/hello_world.ae\n"
         "  aethryn run examples/physics_playground.ae --headless --frames 120\n"
-        "  aethryn build examples/hello_world.ae -o hello\n"
+        "  aethryn build examples/hello_world.ae -o hello --obfuscate\n"
+        "  aethryn obfuscate games/fps/game.ae -o build/game.obfuscated.ae\n"
         "  aethryn import examples/assets -o examples/assets/imported\n",
         kVersion);
 }
@@ -174,6 +294,21 @@ int commandRun(const std::vector<std::string>& args, const std::string& selfPath
                 return 1;
             }
             options.assetRoot = args[++i];
+        } else if (arg == "--host") {
+            options.netMode = "host";
+        } else if (arg == "--join") {
+            if (i + 1 >= args.size()) {
+                std::fprintf(stderr, "[aethryn] --join requires an IPv4 address\n");
+                return 1;
+            }
+            options.netMode = "client";
+            options.netPeer = args[++i];
+        } else if (arg == "--port") {
+            if (i + 1 >= args.size()) {
+                std::fprintf(stderr, "[aethryn] --port requires a number\n");
+                return 1;
+            }
+            options.netPort = std::max(1, std::min(65535, std::atoi(args[++i].c_str())));
         } else if (!arg.empty() && arg[0] == '-') {
             std::fprintf(stderr, "[aethryn] unknown option '%s'\n", arg.c_str());
             return 1;
@@ -226,7 +361,9 @@ int commandCheck(const std::vector<std::string>& args) {
         aethryn::CameraState camera;
         aethryn::LightState light;
         aethryn::HudState hud;
-        aethryn::Interpreter interpreter(world, physics, input, camera, light, hud);
+        aethryn::SaveManager saves(".aethryn_saves");
+        aethryn::NavGrid nav;
+        aethryn::Interpreter interpreter(world, physics, input, camera, light, hud, saves, nav);
         interpreter.load(std::move(program));
         aethryn::Config config;
         interpreter.applyConfig(config);
@@ -286,6 +423,7 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
     std::string scriptPath = args[0];
     fs::path output;
     bool copyAssets = false;
+    bool obfuscate = false;
 
     for (size_t i = 1; i < args.size(); ++i) {
         const std::string& arg = args[i];
@@ -297,6 +435,8 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
             output = args[++i];
         } else if (arg == "--copy-assets") {
             copyAssets = true;
+        } else if (arg == "--obfuscate") {
+            obfuscate = true;
         } else {
             std::fprintf(stderr, "[aethryn] unknown build option '%s'\n", arg.c_str());
             return 1;
@@ -319,10 +459,16 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
         return 1;
     }
 
+    std::string payload = source;
     try {
         (void)aethryn::parseSource(source);
+        if (obfuscate) {
+            payload = minifySource(source);
+            (void)aethryn::parseSource(payload);
+            xorPayload(payload);
+        }
     } catch (const aethryn::SourceError& sourceError) {
-        printSourceError(scriptPath, source, sourceError);
+        printSourceError(scriptPath, obfuscate ? payload : source, sourceError);
         return 1;
     }
 
@@ -359,10 +505,10 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
         std::fprintf(stderr, "[aethryn] cannot open output '%s'\n", output.string().c_str());
         return 1;
     }
-    out.write(source.data(), static_cast<std::streamsize>(source.size()));
+    out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
     EmbeddedFooter footer{};
-    std::memcpy(footer.magic, kEmbeddedMagic, 8);
-    footer.size = static_cast<uint64_t>(source.size());
+    std::memcpy(footer.magic, obfuscate ? kEmbeddedMagicObfuscated : kEmbeddedMagic, 8);
+    footer.size = static_cast<uint64_t>(payload.size());
     out.write(reinterpret_cast<const char*>(&footer), sizeof(footer));
     out.close();
     if (!out.good()) {
@@ -391,9 +537,73 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
         }
     }
 
-    std::printf("[aethryn] built '%s' (%zu bytes of embedded script)\n",
-                output.string().c_str(), source.size());
+    std::printf("[aethryn] built '%s' (%zu bytes of %sembedded script)\n",
+                output.string().c_str(), payload.size(), obfuscate ? "obfuscated " : "");
     std::printf("[aethryn] run it with: %s\n", output.string().c_str());
+    return 0;
+}
+
+int commandObfuscate(const std::vector<std::string>& args) {
+    if (args.empty()) {
+        std::fprintf(stderr, "[aethryn] obfuscate requires a .ae script\n");
+        return 1;
+    }
+    std::string inputPath = args[0];
+    fs::path output;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "-o" || args[i] == "--output") {
+            if (i + 1 >= args.size()) {
+                std::fprintf(stderr, "[aethryn] -o requires a path\n");
+                return 1;
+            }
+            output = args[++i];
+        } else {
+            std::fprintf(stderr, "[aethryn] unknown obfuscate option '%s'\n", args[i].c_str());
+            return 1;
+        }
+    }
+    if (output.empty()) {
+        output = fs::path(inputPath).replace_extension(".obfuscated.ae");
+    }
+
+    std::string error;
+    const std::string source = readTextFile(inputPath, error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
+        return 1;
+    }
+
+    std::string minified;
+    try {
+        (void)aethryn::parseSource(source);
+        minified = minifySource(source);
+        (void)aethryn::parseSource(minified);
+    } catch (const aethryn::SourceError& sourceError) {
+        printSourceError(inputPath, source, sourceError);
+        return 1;
+    }
+
+    std::error_code ec;
+    if (output.has_parent_path()) {
+        fs::create_directories(output.parent_path(), ec);
+        if (ec) {
+            std::fprintf(stderr, "[aethryn] cannot create output directory: %s\n", ec.message().c_str());
+            return 1;
+        }
+    }
+    std::ofstream out(output, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        std::fprintf(stderr, "[aethryn] cannot open output '%s'\n", output.string().c_str());
+        return 1;
+    }
+    out.write(minified.data(), static_cast<std::streamsize>(minified.size()));
+    out.close();
+    if (!out.good()) {
+        std::fprintf(stderr, "[aethryn] failed while writing '%s'\n", output.string().c_str());
+        return 1;
+    }
+    std::printf("[aethryn] obfuscated '%s' -> '%s' (%zu -> %zu bytes)\n",
+                inputPath.c_str(), output.string().c_str(), source.size(), minified.size());
     return 0;
 }
 
@@ -589,6 +799,13 @@ int runEmbedded(const std::string& script, const std::string& selfPath, const st
             options.verbose = true;
         } else if (args[i] == "--frames" && i + 1 < args.size()) {
             options.maxFrames = std::max(0, std::atoi(args[++i].c_str()));
+        } else if (args[i] == "--host") {
+            options.netMode = "host";
+        } else if (args[i] == "--join" && i + 1 < args.size()) {
+            options.netMode = "client";
+            options.netPeer = args[++i];
+        } else if (args[i] == "--port" && i + 1 < args.size()) {
+            options.netPort = std::max(1, std::min(65535, std::atoi(args[++i].c_str())));
         }
     }
     options.assetRoot = fs::path(selfPath).parent_path().string();
@@ -635,6 +852,9 @@ int main(int argc, char** argv) {
         }
         if (command == "build") {
             return commandBuild(rest, selfPath);
+        }
+        if (command == "obfuscate") {
+            return commandObfuscate(rest);
         }
         if (command == "import") {
             return commandImport(rest);

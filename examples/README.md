@@ -95,10 +95,11 @@
 Загрузка собственной OBJ-модели `assets/pyramid.obj`.
 
 - пирамида вращается;
-- используется OBJ напрямую;
+- используется OBJ напрямую через компонент `Model`;
+- пол под текстурой `assets/checker.png`;
 - рядом можно запустить импорт в `.aemesh`.
 
-Что показывает: `Mesh { asset: ... }`, `Transform.rotate`, работу с ресурсами.
+Что показывает: `Model { path: ... }`, `texture`, `Transform.rotate`, работу с ресурсами.
 
 ```bash
 ./build/aethryn run examples/assets_demo.ae

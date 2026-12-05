@@ -1,7 +1,9 @@
 #include "aethryn/interpreter.hpp"
 
 #include "aethryn/errors.hpp"
+#include "aethryn/nav.hpp"
 #include "aethryn/physics.hpp"
+#include "aethryn/save.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -26,7 +28,9 @@ struct ContinueSignal {};
 
 bool isModuleName(const std::string& name) {
     return name == "input" || name == "camera" || name == "time" || name == "world" ||
-           name == "physics" || name == "math" || name == "engine" || name == "hud";
+           name == "physics" || name == "math" || name == "engine" || name == "hud" ||
+           name == "save" || name == "nav" || name == "net" ||
+           name == "menu";
 }
 
 [[noreturn]] void runtimeError(const std::string& message, int line) {
@@ -89,9 +93,10 @@ std::string joinArgs(const std::vector<Value>& args) {
 } // namespace
 
 Interpreter::Interpreter(World& world, Physics& physics, InputState& input,
-                         CameraState& camera, LightState& light, HudState& hud)
+                         CameraState& camera, LightState& light, HudState& hud,
+                         SaveManager& saves, NavGrid& nav)
     : world_(world), physics_(physics), input_(input), camera_(camera), light_(light),
-      hud_(hud), rng_(std::random_device{}()) {}
+      hud_(hud), saves_(saves), nav_(nav), rng_(std::random_device{}()) {}
 
 void Interpreter::load(std::unique_ptr<Program> program) {
     program_ = std::move(program);
@@ -838,6 +843,33 @@ Value Interpreter::callBuiltin(const std::string& name, const std::vector<Value>
     if (name == "str") {
         return Value::fromString(requireArg(0, "str").toString());
     }
+    if (name == "split") {
+        const std::string text = needString(requireArg(0, "split"), line, "split");
+        const std::string separator = needString(requireArg(1, "split"), line, "split");
+        std::vector<Value> parts;
+        if (separator.empty()) {
+            parts.push_back(Value::fromString(text));
+        } else {
+            size_t start = 0;
+            while (true) {
+                const size_t next = text.find(separator, start);
+                if (next == std::string::npos) {
+                    parts.push_back(Value::fromString(text.substr(start)));
+                    break;
+                }
+                parts.push_back(Value::fromString(text.substr(start, next - start)));
+                start = next + separator.size();
+            }
+        }
+        return Value::fromArray(std::move(parts));
+    }
+    if (name == "to_number") {
+        const std::string text = needString(requireArg(0, "to_number"), line, "to_number");
+        char* end = nullptr;
+        const double value = std::strtod(text.c_str(), &end);
+        if (end == text.c_str()) return Value::fromNumber(0.0);
+        return Value::fromNumber(value);
+    }
     if (name == "type_of") {
         return Value::fromString(requireArg(0, "type_of").typeName());
     }
@@ -982,11 +1014,176 @@ Value Interpreter::callModule(const std::string& module, const std::string& meth
         runtimeError("physics module has no method '" + method + "'", line);
     }
 
+    if (module == "nav") {
+        if (method == "build") {
+            const Vec3 origin = needVec3(requireArg(0, "nav.build"), line, "nav.build");
+            const Vec3 size = needVec3(requireArg(1, "nav.build"), line, "nav.build");
+            const float cellSize = static_cast<float>(needNumber(requireArg(2, "nav.build"), line, "nav.build"));
+            const float agentRadius = static_cast<float>(needNumber(requireArg(3, "nav.build"), line, "nav.build"));
+            const float maxJump = static_cast<float>(needNumber(requireArg(4, "nav.build"), line, "nav.build"));
+            return Value::fromBool(nav_.build(world_, origin, size, cellSize, agentRadius, maxJump));
+        }
+        if (method == "path") {
+            const Vec3 from = needVec3(requireArg(0, "nav.path"), line, "nav.path");
+            const Vec3 to = needVec3(requireArg(1, "nav.path"), line, "nav.path");
+            const std::vector<NavPoint> path = nav_.findPath(from, to);
+            std::vector<Value> points;
+            points.reserve(path.size());
+            for (const NavPoint& point : path) {
+                std::map<std::string, Value> item;
+                item["pos"] = Value::fromVec3(point.position);
+                item["jump"] = Value::fromBool(point.jump);
+                points.push_back(Value::fromObject(std::move(item)));
+            }
+            return Value::fromArray(std::move(points));
+        }
+        if (method == "ready") return Value::fromBool(nav_.ready());
+        if (method == "blocked") {
+            return Value::fromBool(nav_.isBlocked(needVec3(requireArg(0, "nav.blocked"), line, "nav.blocked")));
+        }
+        if (method == "jumpable") {
+            return Value::fromBool(nav_.isJumpable(needVec3(requireArg(0, "nav.jumpable"), line, "nav.jumpable")));
+        }
+        if (method == "cell_size") return Value::fromNumber(nav_.cellSize());
+        if (method == "clear") {
+            nav_.clear();
+            return Value::nil();
+        }
+        runtimeError("nav module has no method '" + method + "'", line);
+    }
+
+    if (module == "save") {
+        if (method == "write") {
+            const std::string slot = needString(requireArg(0, "save.write"), line, "save.write");
+            const std::string key = needString(requireArg(1, "save.write"), line, "save.write");
+            const Value& value = requireArg(2, "save.write");
+            if (!saves_.write(slot, key, value)) {
+                runtimeError(saves_.lastError().empty() ? "save write failed" : saves_.lastError(), line);
+            }
+            return Value::nil();
+        }
+        if (method == "read") {
+            const std::string slot = needString(requireArg(0, "save.read"), line, "save.read");
+            const std::string key = needString(requireArg(1, "save.read"), line, "save.read");
+            Value value;
+            if (saves_.read(slot, key, value)) return value;
+            if (!saves_.lastError().empty()) runtimeError(saves_.lastError(), line);
+            return args.size() > 2 ? args[2] : Value::nil();
+        }
+        if (method == "has") {
+            return Value::fromBool(saves_.has(
+                needString(requireArg(0, "save.has"), line, "save.has"),
+                needString(requireArg(1, "save.has"), line, "save.has")));
+        }
+        if (method == "exists") {
+            return Value::fromBool(saves_.exists(
+                needString(requireArg(0, "save.exists"), line, "save.exists")));
+        }
+        if (method == "erase") {
+            if (!saves_.erase(
+                    needString(requireArg(0, "save.erase"), line, "save.erase"),
+                    needString(requireArg(1, "save.erase"), line, "save.erase"))) {
+                runtimeError(saves_.lastError().empty() ? "save erase failed" : saves_.lastError(), line);
+            }
+            return Value::nil();
+        }
+        if (method == "clear") {
+            if (!saves_.clear(needString(requireArg(0, "save.clear"), line, "save.clear"))) {
+                runtimeError(saves_.lastError().empty() ? "save clear failed" : saves_.lastError(), line);
+            }
+            return Value::nil();
+        }
+        if (method == "path") {
+            return Value::fromString(saves_.pathFor(
+                needString(requireArg(0, "save.path"), line, "save.path")));
+        }
+        runtimeError("save module has no method '" + method + "'", line);
+    }
+
+    if (module == "menu") {
+        if (method == "open") {
+            hud_.menu.visible = true;
+            if (args.size() > 0 && args[0].isString()) hud_.menu.server = args[0].string;
+            if (args.size() > 1) hud_.menu.port = static_cast<int>(needNumber(args[1], line, "menu.open"));
+            hud_.menu.focus = 0;
+            hud_.menu.connectRequested = false;
+            hud_.menu.resumeRequested = false;
+            hud_.menu.status.clear();
+            return Value::nil();
+        }
+        if (method == "close") {
+            hud_.menu.visible = false;
+            hud_.menu.connectRequested = false;
+            hud_.menu.resumeRequested = false;
+            return Value::nil();
+        }
+        if (method == "visible") return Value::fromBool(hud_.menu.visible);
+        if (method == "server") return Value::fromString(hud_.menu.server);
+        if (method == "port") return Value::fromNumber(static_cast<double>(hud_.menu.port));
+        if (method == "set_server") {
+            hud_.menu.server = needString(requireArg(0, "menu.set_server"), line, "menu.set_server");
+            return Value::nil();
+        }
+        if (method == "set_port") {
+            hud_.menu.port = static_cast<int>(needNumber(requireArg(0, "menu.set_port"), line, "menu.set_port"));
+            return Value::nil();
+        }
+        if (method == "status") {
+            hud_.menu.status = needString(requireArg(0, "menu.status"), line, "menu.status");
+            return Value::nil();
+        }
+        if (method == "connect_requested") return Value::fromBool(hud_.menu.connectRequested);
+        if (method == "resume_requested") return Value::fromBool(hud_.menu.resumeRequested);
+        if (method == "clear_actions") {
+            hud_.menu.connectRequested = false;
+            hud_.menu.resumeRequested = false;
+            return Value::nil();
+        }
+        runtimeError("menu module has no method '" + method + "'", line);
+    }
+
+    if (module == "net") {
+        if (method == "host") {
+            const int port = args.empty() ? netPort_ : static_cast<int>(needNumber(args[0], line, "net.host"));
+            std::string error;
+            if (!net_.host(static_cast<uint16_t>(std::clamp(port, 1, 65535)), error)) {
+                return Value::fromBool(false);
+            }
+            return Value::fromBool(true);
+        }
+        if (method == "join") {
+            const std::string address = args.empty() ? netPeer_ : needString(args[0], line, "net.join");
+            const int port = args.size() < 2 ? netPort_ : static_cast<int>(needNumber(args[1], line, "net.join"));
+            std::string error;
+            if (!net_.join(address, static_cast<uint16_t>(std::clamp(port, 1, 65535)), error)) {
+                return Value::fromBool(false);
+            }
+            return Value::fromBool(true);
+        }
+        if (method == "send") {
+            return Value::fromBool(net_.send(needString(requireArg(0, "net.send"), line, "net.send")));
+        }
+        if (method == "poll") return Value::fromString(net_.poll());
+        if (method == "connected") return Value::fromBool(net_.connected());
+        if (method == "started") return Value::fromBool(net_.started());
+        if (method == "role") return Value::fromString(net_.role());
+        if (method == "peer") return Value::fromString(net_.peer());
+        if (method == "error") return Value::fromString(net_.lastError());
+        if (method == "close") {
+            net_.close();
+            return Value::nil();
+        }
+        runtimeError("net module has no method '" + method + "'", line);
+    }
+
     if (module == "engine") {
         if (method == "quit") {
             quit_ = true;
             return Value::nil();
         }
+        if (method == "net_mode") return Value::fromString(netMode_);
+        if (method == "net_peer") return Value::fromString(netPeer_);
+        if (method == "net_port") return Value::fromNumber(static_cast<double>(netPort_));
         runtimeError("engine module has no method '" + method + "'", line);
     }
 
