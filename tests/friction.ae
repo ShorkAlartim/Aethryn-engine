@@ -1,0 +1,29 @@
+app "Friction Test"
+config { gravity: vec3(0, 0, 0) }
+scene Main {
+  entity Wall {
+    Transform { position: vec3(0, 1, -5), scale: vec3(10, 10, 1) }
+    Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0 }
+  }
+  entity Slider {
+    Transform { position: vec3(0, 1, 0), scale: vec3(1, 1, 1) }
+    Rigidbody { type: "dynamic", mass: 1.0, gravity: false, friction: 1.0 }
+    Collider { shape: "box", size: vec3(1, 1, 1) }
+  }
+}
+var frames = 0
+on start {
+  find("Slider").get("Rigidbody").set_velocity(vec3(5, 0, -5))
+}
+on update(dt) {
+  frames += 1
+  if frames == 60 {
+    let rb = find("Slider").get("Rigidbody")
+    let p = find("Slider").get("Transform").position
+    print("after 60: pos=", p, " vel=", rb.velocity)
+    assert(p.z > -5.0, "wall collision must stop penetration")
+    assert(abs(rb.velocity.x) > 4.5, "side contact must have no friction")
+    print("friction test OK")
+    quit()
+  }
+}

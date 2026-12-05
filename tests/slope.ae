@@ -1,0 +1,28 @@
+app "Slope Test"
+config { gravity: vec3(0, -18, 0) }
+scene Main {
+  entity Ramp {
+    Transform { position: vec3(0, 1.5, 0), scale: vec3(8, 3, 8) }
+    Collider { shape: "slope", size: vec3(1, 1, 1), direction: "north" }
+  }
+  entity Ball {
+    Transform { position: vec3(0, 4, 0), scale: vec3(0.5, 0.5, 0.5) }
+    Rigidbody { type: "dynamic", mass: 1.0, gravity: true }
+    Collider { shape: "sphere", radius: 0.5 }
+  }
+}
+var frames = 0
+on update(dt) {
+  frames += 1
+  if frames == 120 {
+    let y = find("Ball").get("Transform").position.y
+    print("ball y on slope = ", y)
+    assert(y > 1.6 && y < 1.9, "ball must rest on slope surface")
+    let hit = physics.raycast(vec3(0, 6, 0), vec3(0, -1, 0), 20, find("Ball"))
+    print("slope raycast y = ", hit.point.y)
+    assert(hit.hit, "ray must hit slope")
+    assert(abs(hit.point.y - 1.5) < 0.05, "slope surface height")
+    print("slope test OK")
+    quit()
+  }
+}

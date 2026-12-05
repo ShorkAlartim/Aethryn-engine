@@ -1,199 +1,931 @@
-// AETHRYN: Breach — шутер от первого лица.
-// Запуск: aethryn run games/fps/game.ae
-//
-// Управление:
-//   Мышь       — обзор
-//   WASD       — движение
-//   Shift      — бег
-//   Space      — прыжок
-//   ЛКМ        — стрельба
-//   R          — перезарядка / рестарт после смерти
-//   Escape     — пауза / освобождение мыши
-
 app "Aethryn: Breach"
-
 config {
     width: 1280
     height: 720
     vsync: true
     title: "Aethryn: Breach"
-    clear_color: rgb(0.055, 0.065, 0.095)
-    ambient: 0.42
+    clear_color: rgb(0.58, 0.74, 0.88)
+    ambient: 0.55
     gravity: vec3(0, -18.0, 0)
 }
-
+var playerMaxHealth = 100.0
+var playerSpawn = vec3(0, -1.0178, 0)
+var fallLimit = -37.5521
+var playerWalkSpeed = 7.0
+var playerRunSpeed = 10.0
+var playerAimSpeed = 4.0
+var playerJumpSpeed = 7
+var playerAutoJump = true
+var playerCoyoteTime = 0.12
+var playerJumpBuffer = 0.15
+var playerJumpLock = 0.18
+var playerMouseSensitivity = 0.115
+var playerPitchLimit = 85.0
+var cameraBobVertical = 0.034
+var cameraBobHorizontal = 0.022
+var cameraBobFrequency = 7.0
+var cameraBobSpeedScale = 0.85
+var cameraLandingScale = 0.014
+var cameraLandingMax = 0.16
+var cameraAimBobScale = 0.15
+var weaponNames = ["PISTOL", "RIFLE", "SHOTGUN", "AWP"]
+var weaponModels = ["assets/models/pistol.obj", "assets/models/rifle.obj", "assets/models/shotgun.obj", "assets/models/awp.obj"]
+var weaponMagSize = [12, 10000, 6, 5]
+var weaponStartReserve = [60, 10000, 24, 20]
+var weaponReloadTime = [1.15, 1.75, 2.10, 2.70]
+var weaponDelay = [0.28, 0.0, 0.85, 1.20]
+var weaponDamage = [45, 30, 18, 120]
+var weaponPellets = [1, 1, 8, 1]
+var weaponSpread = [0.0, 0.004, 0.06, 0.0]
+var weaponMuzzle = [1.30, 1.70, 1.70, 2.10]
+var weaponModelScale = [0.78, 0.62, 0.58, 0.55]
+var weaponRecoilPitch = [0.0, 0.0, 5.0, 0.0]
+var weaponRecoilYaw = [0.0, 0.0, 1.20, 0.0]
+var weaponKickAmount = [0.0, 0.0, 1.00, 0.0]
+var weaponKnockback = [0.0, 0.0, 15.0, 0.0]
+var weaponRecoilRecovery = 9.0
+var knockbackDecay = 7.0
+var weaponStartIndex = 0
+var pickupHealthAmount = 35
+var pickupAmmoAmount = 45
+var pickupRespawnTime = 15.0
+var decalLife = 10.0
+var decalSize = 0.18
+var maxDecals = 180
+var sparkLife = 0.16
+var mpDefaultServer = "177.202.74.133"
+var mpDefaultPort = 7777
+var mpTickRate = 0.05
 component Health {
     hp: 100
     max: 100
 }
-
-component Enemy {
-    speed: 2.4
-    damage: 9
-    attackRange: 1.8
-    attackTimer: 0.0
-    avoidTimer: 0.0
-    avoidSign: 1.0
-}
-
 component FX {
     life: 0.16
 }
-
-prefab Enemy {
-    Transform { position: vec3(0, 0.9, 0), scale: vec3(0.8, 1.8, 0.8) }
-    Mesh { primitive: "cube", color: rgb(0.78, 0.12, 0.10) }
-    Rigidbody { type: "dynamic", mass: 50.0, restitution: 0.0, friction: 0.6, damping: 0.1 }
-    Collider { shape: "box", size: vec3(1, 1, 1) }
-    Health { hp: 100, max: 100 }
-    Enemy { speed: 2.4, damage: 9, attackRange: 1.8, attackTimer: 0.0, avoidTimer: 0.0, avoidSign: 1.0 }
+component Pickup {
+    kind: "health"
+    amount: 25
+    respawn: 15.0
+    timer: 0.0
+    active: true
+    baseY: 1.2
 }
-
+component Decal {
+    life: 10.0
+}
+component RemotePlayer {
+    id: 0
+    tx: 0.0
+    ty: 0.0
+    tz: 0.0
+    tyaw: 0.0
+    seen: 0.0
+    active: false
+}
 prefab Spark {
     Transform { position: vec3(0, 0, 0), scale: vec3(0.1, 0.1, 0.1) }
     Mesh { primitive: "sphere", color: rgb(1.0, 0.85, 0.25) }
-    FX { life: 0.16 }
+    FX { life: sparkLife }
 }
-
+prefab Decal {
+    Transform { position: vec3(0, 0, 0), scale: vec3(decalSize, 1.0, decalSize) }
+    Mesh { primitive: "plane", color: rgb(0.07, 0.055, 0.045) }
+    Decal { life: decalLife }
+}
+prefab RemotePlayer {
+    Transform { position: vec3(0, -30, 0), scale: vec3(1, 1, 1) }
+    Model { path: "assets/models/player.obj", color: rgb(0.92, 0.30, 0.24), visible: false }
+    Collider { shape: "box", size: vec3(0.8, 1.8, 0.8), offset: vec3(0, 0.9, 0), trigger: true }
+    Health { hp: 100, max: 100 }
+    RemotePlayer { active: false }
+}
+prefab HealthPack {
+    Transform { position: vec3(0, 1.2, 0) }
+    Model { path: "assets/models/health.obj", color: rgb(0.30, 1.0, 0.45), visible: true }
+    Collider { shape: "box", size: vec3(1.4, 1.4, 1.4), trigger: true }
+    Pickup { kind: "health", amount: pickupHealthAmount, respawn: pickupRespawnTime, baseY: 1.2 }
+}
+prefab AmmoPack {
+    Transform { position: vec3(0, 1.0, 0) }
+    Model { path: "assets/models/ammo.obj", color: rgb(1.0, 0.65, 0.20), visible: true }
+    Collider { shape: "box", size: vec3(1.4, 1.2, 1.4), trigger: true }
+    Pickup { kind: "ammo", amount: pickupAmmoAmount, respawn: pickupRespawnTime, baseY: 1.0 }
+}
 scene Arena {
     camera: Camera {
-        position: vec3(0, 1.5, 0)
-        look_at: vec3(0, 1.5, -10)
+        position: vec3(0, 0.4822, 0)
+        look_at: vec3(0, -0.4678, -10)
         fov: 72
         near: 0.08
-        far: 160
+        far: 340
     }
-
     light: DirectionalLight {
-        direction: vec3(-0.45, -1.0, -0.35)
-        color: rgb(1.0, 0.94, 0.84)
-        intensity: 1.15
+        direction: vec3(-0.42, -1.0, -0.28)
+        color: rgb(1.0, 0.95, 0.84)
+        intensity: 1.20
     }
-
-    entity Ground {
-        Transform { position: vec3(0, -0.5, 0), scale: vec3(44, 1, 44) }
-        Mesh { primitive: "cube", color: rgb(0.18, 0.21, 0.22) }
-        Rigidbody { type: "static", friction: 0.9 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart000 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_001.obj", color: rgb(0.686, 0.686, 0.686) }
     }
-
-    entity WallNorth {
-        Transform { position: vec3(0, 3, -22), scale: vec3(44, 6, 1) }
-        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart001 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_004.obj", color: rgb(0.297, 0.280, 0.431) }
     }
-
-    entity WallSouth {
-        Transform { position: vec3(0, 3, 22), scale: vec3(44, 6, 1) }
-        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart002 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_005.obj", color: rgb(0.435, 0.618, 0.797) }
     }
-
-    entity WallWest {
-        Transform { position: vec3(-22, 3, 0), scale: vec3(1, 6, 44) }
-        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart003 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_006.obj", color: rgb(0.797, 0.621, 0.559) }
     }
-
-    entity WallEast {
-        Transform { position: vec3(22, 3, 0), scale: vec3(1, 6, 44) }
-        Mesh { primitive: "cube", color: rgb(0.28, 0.31, 0.36) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart004 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_007.obj", color: rgb(0.362, 0.511, 0.797) }
     }
-
-    entity CrateA {
-        Transform { position: vec3(-6, 1, -4), scale: vec3(3, 2, 3) }
-        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
-        Rigidbody { type: "static", friction: 0.8 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart005 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_009.obj", color: rgb(0.797, 0.556, 0.311) }
     }
-
-    entity CrateB {
-        Transform { position: vec3(6, 1, -4), scale: vec3(3, 2, 3) }
-        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
-        Rigidbody { type: "static", friction: 0.8 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart006 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_011.obj", color: rgb(0.686, 0.536, 0.482) }
     }
-
-    entity CrateC {
-        Transform { position: vec3(-8, 1, 7), scale: vec3(3, 2, 3) }
-        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
-        Rigidbody { type: "static", friction: 0.8 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart007 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_012.obj", color: rgb(0.622, 0.237, 0.229) }
     }
-
-    entity CrateD {
-        Transform { position: vec3(8, 1, 7), scale: vec3(3, 2, 3) }
-        Mesh { primitive: "cube", color: rgb(0.58, 0.40, 0.23) }
-        Rigidbody { type: "static", friction: 0.8 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart008 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_013.obj", color: rgb(0.797, 0.228, 0.269) }
     }
-
-    entity LowCover {
-        Transform { position: vec3(0, 0.6, -9), scale: vec3(7, 1.2, 2) }
-        Mesh { primitive: "cube", color: rgb(0.34, 0.40, 0.45) }
-        Rigidbody { type: "static", friction: 0.8 }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart009 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_016.obj", color: rgb(0.315, 0.622, 0.404) }
     }
-
-    entity PillarA {
-        Transform { position: vec3(-12, 2.5, -12), scale: vec3(1.5, 5, 1.5) }
-        Mesh { primitive: "cube", color: rgb(0.35, 0.38, 0.45) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart010 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_017.obj", color: rgb(0.277, 0.213, 0.269) }
     }
-
-    entity PillarB {
-        Transform { position: vec3(12, 2.5, -12), scale: vec3(1.5, 5, 1.5) }
-        Mesh { primitive: "cube", color: rgb(0.35, 0.38, 0.45) }
-        Collider { shape: "box", size: vec3(1, 1, 1) }
+    entity MapPart011 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_019.obj", color: rgb(0.277, 0.213, 0.622) }
     }
-
+    entity MapPart012 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_020.obj", color: rgb(0.797, 0.104, 0.749) }
+    }
+    entity MapPart013 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_021.obj", color: rgb(0.315, 0.622, 0.404) }
+    }
+    entity MapPart014 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_022.obj", color: rgb(0.797, 0.228, 0.269) }
+    }
+    entity MapPart015 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_023.obj", color: rgb(0.797, 0.104, 0.749) }
+    }
+    entity MapPart016 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_024.obj", color: rgb(0.622, 0.237, 0.229) }
+    }
+    entity MapPart017 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_025.obj", color: rgb(0.797, 0.556, 0.311) }
+    }
+    entity MapPart018 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_026.obj", color: rgb(0.293, 0.797, 0.480) }
+    }
+    entity MapPart019 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_027.obj", color: rgb(0.686, 0.536, 0.482) }
+    }
+    entity MapPart020 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_030.obj", color: rgb(0.362, 0.511, 0.797) }
+    }
+    entity MapPart021 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_031.obj", color: rgb(0.797, 0.621, 0.559) }
+    }
+    entity MapPart022 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_032.obj", color: rgb(0.293, 0.797, 0.480) }
+    }
+    entity MapPart023 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_034.obj", color: rgb(0.497, 0.355, 0.290) }
+    }
+    entity MapPart024 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_037.obj", color: rgb(0.297, 0.280, 0.431) }
+    }
+    entity MapPart025 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Model { path: "assets/map_parts/map_038.obj", color: rgb(0.507, 0.797, 0.480) }
+    }
+    entity MapObb000 {
+        Transform { position: vec3(-12.7374, 1.8294, -9.4661) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(1, 0, 0) }
+    }
+    entity MapHull000 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj001.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapHull001 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj002.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb001 {
+        Transform { position: vec3(7.5534, -0.3899, -9.9925) }
+        Collider { shape: "obb", size: vec3(9.1529, 6.1034, 3.1607), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull002 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj004.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb002 {
+        Transform { position: vec3(-2.1805, 4.143, -9.314) }
+        Collider { shape: "obb", size: vec3(10.4639, 0.79, 0.2519), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapObb003 {
+        Transform { position: vec3(-14.3275, 10.6366, 11.1651) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(0, 0, 1), axis_y: vec3(1, 0, 0), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapObb004 {
+        Transform { position: vec3(-6.9822, 11.3041, 11.1216) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(0, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0) }
+    }
+    entity MapObb005 {
+        Transform { position: vec3(-4.8061, -1.1156, -4.178) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 1, 0), axis_z: vec3(0, 0, 1) }
+    }
+    entity MapObb006 {
+        Transform { position: vec3(10.479, 5.8991, -13.1282) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull003 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj010.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb007 {
+        Transform { position: vec3(-16.1411, 0.0322, -2.8395) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(0, 1, 0), axis_y: vec3(0.9458, 0, -0.3247), axis_z: vec3(-0.3247, 0, -0.9458) }
+    }
+    entity MapObb008 {
+        Transform { position: vec3(16.2606, 0.0322, -13.6531) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(0, 1, 0), axis_y: vec3(-0.6564, 0, 0.7544), axis_z: vec3(0.7544, 0, 0.6564) }
+    }
+    entity MapObb009 {
+        Transform { position: vec3(-12.7458, 2.1751, -10.883) }
+        Collider { shape: "obb", size: vec3(3.079, 0.1765, 0.1028), axis_x: vec3(0, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0) }
+    }
+    entity MapHull004 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj014.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb010 {
+        Transform { position: vec3(-12.2077, 2.1751, -12.3058) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 1, 0), axis_z: vec3(0, 0, 1) }
+    }
+    entity MapObb011 {
+        Transform { position: vec3(-12.2077, 2.1751, -9.4741) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 1, 0), axis_z: vec3(0, 0, 1) }
+    }
+    entity MapObb012 {
+        Transform { position: vec3(-12.7374, 1.8294, -12.3058) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(1, 0, 0) }
+    }
+    entity MapObb013 {
+        Transform { position: vec3(-5.7056, 1.8294, -12.3567) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0.0001, 0, 1), axis_z: vec3(1, 0, -0.0001) }
+    }
+    entity MapObb014 {
+        Transform { position: vec3(-5.697, 2.1751, -10.9398) }
+        Collider { shape: "obb", size: vec3(3.079, 0.1765, 0.1028), axis_x: vec3(0.0001, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0.0001) }
+    }
+    entity MapHull005 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj020.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb015 {
+        Transform { position: vec3(-6.2349, 2.1751, -9.517) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0001), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0001, 0, 1) }
+    }
+    entity MapObb016 {
+        Transform { position: vec3(-6.2352, 2.1751, -12.3486) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0001), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0001, 0, 1) }
+    }
+    entity MapObb017 {
+        Transform { position: vec3(-5.7053, 1.8294, -9.517) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0.0001, 0, 1), axis_z: vec3(1, 0, -0.0001) }
+    }
+    entity MapObb018 {
+        Transform { position: vec3(10.2887, 9.7995, 5.279) }
+        Collider { shape: "obb", size: vec3(10.4639, 1.7122, 0.2519), axis_x: vec3(0, 0.5349, -0.8449), axis_y: vec3(1, 0, 0), axis_z: vec3(0, -0.8449, -0.5349) }
+    }
+    entity MapObb019 {
+        Transform { position: vec3(12.7872, 2.1688, 11.013) }
+        Collider { shape: "obb", size: vec3(3.079, 0.1765, 0.1028), axis_x: vec3(0.0001, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0.0001) }
+    }
+    entity MapObb020 {
+        Transform { position: vec3(12.7787, 1.8231, 9.5961) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0.0001, 0, 1), axis_z: vec3(1, 0, -0.0001) }
+    }
+    entity MapHull006 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj027.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb021 {
+        Transform { position: vec3(12.2492, 2.1688, 12.4358) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0001), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0001, 0, 1) }
+    }
+    entity MapObb022 {
+        Transform { position: vec3(12.2491, 2.1688, 9.6042) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0001), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0001, 0, 1) }
+    }
+    entity MapObb023 {
+        Transform { position: vec3(12.7789, 1.8231, 12.4358) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(1, 0, 0) }
+    }
+    entity MapObb024 {
+        Transform { position: vec3(5.7471, 1.8231, 12.4871) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0.0002, 0, 1), axis_z: vec3(1, 0, -0.0002) }
+    }
+    entity MapObb025 {
+        Transform { position: vec3(5.7384, 2.1688, 11.0702) }
+        Collider { shape: "obb", size: vec3(3.079, 0.1765, 0.1028), axis_x: vec3(0.0002, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0.0002) }
+    }
+    entity MapHull007 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj033.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapHull008 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj034.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb026 {
+        Transform { position: vec3(6.2762, 2.1688, 9.6474) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0002), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0002, 0, 1) }
+    }
+    entity MapObb027 {
+        Transform { position: vec3(6.2767, 2.1688, 12.4791) }
+        Collider { shape: "obb", size: vec3(1.3197, 0.1765, 0.1028), axis_x: vec3(1, 0, -0.0002), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0002, 0, 1) }
+    }
+    entity MapObb028 {
+        Transform { position: vec3(5.7466, 1.8231, 9.6475) }
+        Collider { shape: "obb", size: vec3(1.2478, 0.0703, 0.0597), axis_x: vec3(0, 1, 0), axis_y: vec3(0.0001, 0, 1), axis_z: vec3(1, 0, -0.0001) }
+    }
+    entity MapHull009 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj038.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb029 {
+        Transform { position: vec3(-7.512, -0.3962, 10.1237) }
+        Collider { shape: "obb", size: vec3(9.1529, 6.1034, 3.1607), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull010 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj040.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb030 {
+        Transform { position: vec3(2.2218, 4.1367, 9.4447) }
+        Collider { shape: "obb", size: vec3(10.4639, 0.79, 0.2519), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapObb031 {
+        Transform { position: vec3(14.3676, 10.6304, -11.0352) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(0, 0, 1), axis_y: vec3(1, 0, 0), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapObb032 {
+        Transform { position: vec3(7.0223, 11.2978, -10.9912) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(0, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0) }
+    }
+    entity MapObb033 {
+        Transform { position: vec3(4.8472, -1.1219, 4.3085) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 1, 0), axis_z: vec3(0, 0, 1) }
+    }
+    entity MapObb034 {
+        Transform { position: vec3(-10.4375, 5.8928, 13.2596) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull011 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj046.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb035 {
+        Transform { position: vec3(16.182, 0.0259, 2.9693) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(0, 1, 0), axis_y: vec3(0.9458, 0, -0.3248), axis_z: vec3(-0.3248, 0, -0.9458) }
+    }
+    entity MapObb036 {
+        Transform { position: vec3(-16.2191, 0.0259, 13.7849) }
+        Collider { shape: "obb", size: vec3(4, 1.6193, 1.3588), axis_x: vec3(0, 1, 0), axis_y: vec3(-0.6564, 0, 0.7544), axis_z: vec3(0.7544, 0, 0.6564) }
+    }
+    entity MapObb037 {
+        Transform { position: vec3(14.317, 0.4805, 6.5259) }
+        Collider { shape: "obb", size: vec3(7.2717, 0.6823, 0.2242), axis_x: vec3(0.4135, -0.4276, -0.8038), axis_y: vec3(0.9105, 0.1885, 0.368), axis_z: vec3(-0.0058, -0.8841, 0.4673) }
+    }
+    entity MapObb038 {
+        Transform { position: vec3(0, -18.735, 0) }
+        Collider { shape: "obb", size: vec3(46.8734, 43.6434, 33.6344), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapObb039 {
+        Transform { position: vec3(-19.4081, 0, -9.9825) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0, 0.4485, -0.8938), axis_y: vec3(1, 0, 0), axis_z: vec3(0, -0.8938, -0.4485) }
+    }
+    entity MapObb040 {
+        Transform { position: vec3(20.2991, 9.1297, -14.3344) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.9756, 0.2196, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0.2196, -0.9756, 0) }
+    }
+    entity MapObb041 {
+        Transform { position: vec3(-10.9541, 9.7174, -5.2243) }
+        Collider { shape: "obb", size: vec3(10.4639, 1.9001, 0.2519), axis_x: vec3(0, 0.5349, 0.8449), axis_y: vec3(1, 0, 0.0001), axis_z: vec3(0, 0.8449, -0.5349) }
+    }
+    entity MapObb042 {
+        Transform { position: vec3(19.5634, 0, 10.237) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0, 0.4485, 0.8938), axis_y: vec3(1, 0, 0), axis_z: vec3(0, 0.8938, -0.4485) }
+    }
+    entity MapObb043 {
+        Transform { position: vec3(-13.9984, 0.4805, -6.4413) }
+        Collider { shape: "obb", size: vec3(7.2717, 0.6823, 0.2242), axis_x: vec3(0.4135, 0.4276, -0.8038), axis_y: vec3(0.9105, -0.1885, 0.3681), axis_z: vec3(0.0058, -0.8841, -0.4673) }
+    }
+    entity MapObb044 {
+        Transform { position: vec3(-20.7259, 9.1297, 14.0924) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.9756, -0.2196, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(-0.2196, -0.9756, 0) }
+    }
+    entity MapObb045 {
+        Transform { position: vec3(-10.8322, 24.0554, -14.0932) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(1, 0, -0.0061), axis_y: vec3(0.0061, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapObb046 {
+        Transform { position: vec3(-10.7439, 24.7228, -6.7484) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(1, 0, -0.0061), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0061, 0, 1) }
+    }
+    entity MapObb047 {
+        Transform { position: vec3(13.6121, 18.8643, 10.5646) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(0.0061, 0, 1), axis_y: vec3(1, 0, -0.0061), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapHull012 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj060.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb048 {
+        Transform { position: vec3(-9.596, 22.7646, 10.4866) }
+        Collider { shape: "obb", size: vec3(10.4639, 6.4322, 0.2519), axis_x: vec3(0.8449, 0.5349, -0.0052), axis_y: vec3(0.0061, 0, 1), axis_z: vec3(0.5349, -0.8449, -0.0033) }
+    }
+    entity MapObb049 {
+        Transform { position: vec3(11.5428, 24.0491, 14.4658) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(1, 0, -0.0061), axis_y: vec3(0.0061, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapObb050 {
+        Transform { position: vec3(11.454, 24.7165, 7.121) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(1, 0, -0.0061), axis_y: vec3(0, 1, 0), axis_z: vec3(0.0061, 0, 1) }
+    }
+    entity MapObb051 {
+        Transform { position: vec3(-12.903, 18.858, -10.1905) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(0.0061, 0, 1), axis_y: vec3(1, 0, -0.0061), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapHull013 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj065.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb052 {
+        Transform { position: vec3(14.8781, 22.0949, 20.3771) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.006, 0.2196, 0.9756), axis_y: vec3(1, 0, -0.0061), axis_z: vec3(-0.0014, 0.9756, -0.2196) }
+    }
+    entity MapObb053 {
+        Transform { position: vec3(9.8975, 22.6826, -10.8199) }
+        Collider { shape: "obb", size: vec3(10.4639, 6.4322, 0.2519), axis_x: vec3(0.8449, -0.5349, -0.0051), axis_y: vec3(0.006, 0, 1), axis_z: vec3(-0.5349, -0.8449, 0.0032) }
+    }
+    entity MapObb054 {
+        Transform { position: vec3(-13.7985, 22.0949, -20.4737) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.006, -0.2196, 0.9756), axis_y: vec3(1, 0, -0.0061), axis_z: vec3(0.0013, 0.9756, 0.2196) }
+    }
+    entity MapObb055 {
+        Transform { position: vec3(-14.3275, 37.3489, 11.1651) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(0, 0, 1), axis_y: vec3(1, 0, 0), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapObb056 {
+        Transform { position: vec3(-6.9822, 38.0163, 11.1216) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(0, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0) }
+    }
+    entity MapObb057 {
+        Transform { position: vec3(10.479, 32.6113, -13.1282) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull014 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj072.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb058 {
+        Transform { position: vec3(10.2887, 36.5117, 9.079) }
+        Collider { shape: "obb", size: vec3(10.4639, 6.4322, 0.2519), axis_x: vec3(0, 0.5349, -0.8449), axis_y: vec3(1, 0, 0), axis_z: vec3(0, -0.8449, -0.5349) }
+    }
+    entity MapObb059 {
+        Transform { position: vec3(14.3676, 37.3426, -11.0352) }
+        Collider { shape: "obb", size: vec3(21.7162, 15.1591, 0.4032), axis_x: vec3(0, 0, 1), axis_y: vec3(1, 0, 0), axis_z: vec3(0, 1, 0) }
+    }
+    entity MapObb060 {
+        Transform { position: vec3(7.0223, 38.01, -10.9912) }
+        Collider { shape: "obb", size: vec3(21.7516, 1.2205, 0.3287), axis_x: vec3(0, 0, 1), axis_y: vec3(0, 1, 0), axis_z: vec3(-1, 0, 0) }
+    }
+    entity MapObb061 {
+        Transform { position: vec3(-10.4375, 32.605, 13.2596) }
+        Collider { shape: "obb", size: vec3(14.2778, 8.1711, 0.2345), axis_x: vec3(1, 0, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0, -1, 0) }
+    }
+    entity MapHull015 {
+        Transform { position: vec3(0, 0, 0), scale: vec3(1, 1, 1) }
+        Collider { shape: "hull", asset: "assets/map_collision/MapObj077.obj", friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapObb062 {
+        Transform { position: vec3(20.2991, 35.8419, -14.3344) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.9756, 0.2196, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(0.2196, -0.9756, 0) }
+    }
+    entity MapObb063 {
+        Transform { position: vec3(-10.9541, 36.4296, -8.1843) }
+        Collider { shape: "obb", size: vec3(10.4639, 6.4322, 0.2519), axis_x: vec3(0, 0.5349, 0.8449), axis_y: vec3(1, 0, 0.0001), axis_z: vec3(0, 0.8449, -0.5349) }
+    }
+    entity MapObb064 {
+        Transform { position: vec3(-20.7259, 35.8419, 14.0924) }
+        Collider { shape: "obb", size: vec3(8.4389, 4, 0.1876), axis_x: vec3(0.9756, -0.2196, 0), axis_y: vec3(0, 0, 1), axis_z: vec3(-0.2196, -0.9756, 0) }
+    }
+    entity MapBorderN {
+        Transform { position: vec3(-0.2134, 1.9324, -25.223), scale: vec3(50.4993, 80.9691, 0.5) }
+        Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapBorderS {
+        Transform { position: vec3(-0.2134, 1.9324, 25.1264), scale: vec3(50.4993, 80.9691, 0.5) }
+        Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapBorderW {
+        Transform { position: vec3(-25.4631, 1.9324, -0.0483), scale: vec3(0.5, 80.9691, 50.3493) }
+        Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0, side_friction: 0.0 }
+    }
+    entity MapBorderE {
+        Transform { position: vec3(25.0363, 1.9324, -0.0483), scale: vec3(0.5, 80.9691, 50.3493) }
+        Collider { shape: "box", size: vec3(1, 1, 1), friction: 0.0, side_friction: 0.0 }
+    }
     entity Player {
-        Transform { position: vec3(0, 0.9, 0), scale: vec3(0.8, 1.8, 0.8) }
+        Transform { position: vec3(0, -1.0178, 0), scale: vec3(0.8, 1.8, 0.8) }
         Rigidbody { type: "dynamic", mass: 80.0, restitution: 0.0, friction: 0.9, damping: 0.0 }
         Collider { shape: "box", size: vec3(1, 1, 1) }
     }
-
     entity Weapon {
-        Transform { position: vec3(0, 0, 0), scale: vec3(0.06, 0.06, 0.22) }
-        Mesh { primitive: "cube", color: rgb(0.34, 0.37, 0.44) }
-    }
-
-    entity WeaponBarrel {
-        Transform { position: vec3(0, 0, 0), scale: vec3(0.035, 0.035, 0.18) }
-        Mesh { primitive: "cube", color: rgb(0.12, 0.14, 0.18) }
+        Transform { position: vec3(0, 0, 0), scale: vec3(1.0, 1.0, 1.0) }
+        Model { path: "assets/models/pistol.obj", color: rgb(0.58, 0.60, 0.68), visible: true }
     }
 }
-
 var yaw = 0.0
 var pitch = 0.0
-var health = 100.0
-var ammo = 30
-var reserve = 120
+var bobPhase = 0.0
+var bobStrength = 0.0
+var landOffset = 0.0
+var wasGrounded = true
+var fallSpeed = 0.0
+var coyoteTimer = 0.0
+var jumpBuffer = 0.0
+var jumpLock = 0.0
+var mpMode = ""
+var mpWaiting = false
+var mpActive = false
+var mpStateTimer = 0.0
+var mpId = 0
+var mpServerIp = mpDefaultServer
+var mpServerPort = mpDefaultPort
+var mpSpawn = playerSpawn
+var maxHealth = playerMaxHealth
+var health = maxHealth
+var weaponIndex = weaponStartIndex
+var aiming = false
+var weaponMag = [weaponMagSize[0], weaponMagSize[1], weaponMagSize[2], weaponMagSize[3]]
+var weaponReserve = [weaponStartReserve[0], weaponStartReserve[1], weaponStartReserve[2], weaponStartReserve[3]]
+var reloading = false
+var reloadTimer = 0.0
+var recoilPitch = 0.0
+var recoilYaw = 0.0
+var recoilKick = 0.0
+var knockback = vec3(0, 0, 0)
 var score = 0
-var wave = 0
 var paused = true
-var gameOver = false
 var fireCooldown = 0.0
 var hitMarker = 0.0
 var message = ""
 var messageTimer = 0.0
-var waveDelay = 0.0
-var betweenWaves = false
 var mouseLockFrames = 0
-
 fn set_message(text, duration) {
     message = text
     messageTimer = duration
 }
-
 fn spawn_spark(pos, size) {
     let spark = spawn("Spark")
     let t = spark.get("Transform")
     t.position = pos
     t.scale = vec3(0.09 * size, 0.09 * size, 0.09 * size)
 }
-
+fn spawn_decal(point, normal) {
+    let existing = find_all("Decal")
+    if existing.length > maxDecals {
+        existing[0].destroy()
+    }
+    let decal = spawn("Decal")
+    let t = decal.get("Transform")
+    let n = normalize(normal)
+    t.position = point + n * 0.012
+    var rotation = vec3(0, 0, 0)
+    if n.y > 0.7 {
+        rotation = vec3(0, 0, 0)
+    } else if n.y < -0.7 {
+        rotation = vec3(180, 0, 0)
+    } else if abs(n.x) > abs(n.z) {
+        if n.x > 0.0 {
+            rotation = vec3(0, 0, -90)
+        } else {
+            rotation = vec3(0, 0, 90)
+        }
+    } else {
+        if n.z > 0.0 {
+            rotation = vec3(90, 0, 0)
+        } else {
+            rotation = vec3(-90, 0, 0)
+        }
+    }
+    t.rotation = rotation
+}
+fn mp_clear_remotes() {
+    for remote in find_all("RemotePlayer") {
+        remote.destroy()
+    }
+}
+fn mp_find_remote(id) {
+    for remote in find_all("RemotePlayer") {
+        if remote.get("RemotePlayer").id == id {
+            return remote
+        }
+    }
+    return nil
+}
+fn mp_spawn_remote(id) {
+    let remote = spawn("RemotePlayer")
+    let data = remote.get("RemotePlayer")
+    data.id = id
+    data.seen = time.elapsed
+    data.active = false
+    remote.get("Model").visible = false
+    remote.get("Collider").enabled = false
+    remote.get("Transform").position = vec3(0, -30, 0)
+    return remote
+}
+fn mp_prune_remotes() {
+    for remote in find_all("RemotePlayer") {
+        let data = remote.get("RemotePlayer")
+        if time.elapsed - data.seen > 2.0 {
+            remote.destroy()
+        }
+    }
+}
+fn mp_connect(ip, port) {
+    net.close()
+    mpServerIp = ip
+    mpServerPort = round(port)
+    mpMode = "client"
+    mpWaiting = true
+    mpActive = false
+    mpId = 0
+    mpStateTimer = 0.0
+    new_game(false)
+    mp_clear_remotes()
+    paused = true
+    message = "CONNECTING TO " + ip + ":" + str(mpServerPort)
+    messageTimer = 0.0
+    menu.close()
+    input.mouse_capture(false)
+    if !net.join(ip, mpServerPort) {
+        mpMode = ""
+        mpWaiting = false
+        maxHealth = playerMaxHealth
+        message = "CONNECTION FAILED"
+        menu.open(ip, mpServerPort)
+        menu.status("CANNOT CONNECT: " + net.error())
+    }
+}
+fn mp_send_state() {
+    let player = find("Player")
+    if player == nil { return }
+    let t = player.get("Transform")
+    net.send(
+        "STATE " + str(t.position.x) + " " + str(t.position.y) + " " + str(t.position.z) +
+        " " + str(yaw) + " " + str(pitch))
+}
+fn mp_update_remotes(dt) {
+    for remote in find_all("RemotePlayer") {
+        let data = remote.get("RemotePlayer")
+        if !data.active { continue }
+        let rt = remote.get("Transform")
+        let target = vec3(data.tx, data.ty - 0.9, data.tz)
+        rt.position = lerp(rt.position, target, clamp(dt * 14.0, 0.0, 1.0))
+        rt.rotation.y = lerp(rt.rotation.y, data.tyaw, clamp(dt * 14.0, 0.0, 1.0))
+    }
+}
+fn mp_handle(msg) {
+    let parts = split(msg, " ")
+    if parts.length < 1 { return }
+    let kind = parts[0]
+    if kind == "JOIN" {
+        if parts.length < 6 { return }
+        if parts.length >= 7 {
+            maxHealth = to_number(parts[6])
+        }
+        mpId = round(to_number(parts[1]))
+        let spawn = vec3(to_number(parts[2]), to_number(parts[3]), to_number(parts[4]))
+        let player = find("Player")
+        if player != nil {
+            player.get("Transform").position = spawn
+            player.get("Rigidbody").velocity = vec3(0, 0, 0)
+        }
+        mpSpawn = spawn
+        yaw = to_number(parts[5])
+        pitch = 0.0
+        health = maxHealth
+        reloading = false
+        reloadTimer = 0.0
+        recoilPitch = 0.0
+        recoilYaw = 0.0
+        recoilKick = 0.0
+        knockback = vec3(0, 0, 0)
+        mpWaiting = false
+        mpActive = true
+        paused = false
+        input.mouse_capture(true)
+        mouseLockFrames = 10
+        fireCooldown = 0.15
+        menu.close()
+        set_message("CONNECTED - PLAYER " + str(mpId), 2.0)
+        return
+    }
+    if kind == "FULL" {
+        net.close()
+        mpMode = ""
+        mpWaiting = false
+        mpActive = false
+        maxHealth = playerMaxHealth
+        paused = true
+        input.mouse_capture(false)
+        message = "SERVER FULL"
+        menu.open(mpServerIp, mpServerPort)
+        menu.status("SERVER FULL")
+        return
+    }
+    if kind == "SNAP" {
+        if parts.length < 2 { return }
+        let count = round(to_number(parts[1]))
+        var index = 2
+        for n in 0..count-1 {
+            if index + 5 >= parts.length { return }
+            let id = round(to_number(parts[index]))
+            let px = to_number(parts[index + 1])
+            let py = to_number(parts[index + 2])
+            let pz = to_number(parts[index + 3])
+            let pyaw = to_number(parts[index + 4])
+            let ph = to_number(parts[index + 5])
+            if id == mpId {
+                health = min(ph, maxHealth)
+            } else {
+                var remote = mp_find_remote(id)
+                var isNew = false
+                if remote == nil {
+                    remote = mp_spawn_remote(id)
+                    isNew = true
+                }
+                let data = remote.get("RemotePlayer")
+                data.tx = px
+                data.ty = py
+                data.tz = pz
+                data.tyaw = pyaw
+                data.seen = time.elapsed
+                data.active = true
+                if isNew {
+                    remote.get("Transform").position = vec3(px, py - 0.9, pz)
+                    remote.get("Transform").rotation.y = pyaw
+                }
+                remote.get("Model").visible = true
+                remote.get("Collider").enabled = true
+            }
+            index += 6
+        }
+        mp_prune_remotes()
+        return
+    }
+    if kind == "DAMAGE" {
+        if parts.length < 3 { return }
+        let target = round(to_number(parts[1]))
+        let amount = to_number(parts[2])
+        if target == mpId {
+            health = max(0.0, health - amount)
+            hitMarker = 0.35
+            set_message("HIT -" + str(round(amount)), 0.7)
+        }
+        return
+    }
+    if kind == "KILL" {
+        if parts.length < 3 { return }
+        let killer = round(to_number(parts[1]))
+        let victim = round(to_number(parts[2]))
+        if killer == mpId {
+            score += 100
+            set_message("ELIMINATED - PLAYER " + str(victim), 1.5)
+        } else if victim == mpId {
+            set_message("YOU DIED", 1.5)
+        }
+        return
+    }
+    if kind == "RESPAWN" {
+        if parts.length < 6 { return }
+        let id = round(to_number(parts[1]))
+        let spawn = vec3(to_number(parts[2]), to_number(parts[3]), to_number(parts[4]))
+        if id == mpId {
+            health = maxHealth
+            reloading = false
+            reloadTimer = 0.0
+            recoilPitch = 0.0
+            recoilYaw = 0.0
+            recoilKick = 0.0
+            knockback = vec3(0, 0, 0)
+            let player = find("Player")
+            if player != nil {
+                player.get("Transform").position = spawn
+                player.get("Rigidbody").velocity = vec3(0, 0, 0)
+            }
+            mpSpawn = spawn
+            yaw = to_number(parts[5])
+            pitch = 0.0
+            set_message("RESPAWN", 1.0)
+        }
+        return
+    }
+    if kind == "DECAL" {
+        if parts.length < 7 { return }
+        let point = vec3(to_number(parts[1]), to_number(parts[2]), to_number(parts[3]))
+        let normal = vec3(to_number(parts[4]), to_number(parts[5]), to_number(parts[6]))
+        spawn_decal(point, normal)
+        return
+    }
+    if kind == "BYE" {
+        if parts.length < 2 { return }
+        let id = round(to_number(parts[1]))
+        let remote = mp_find_remote(id)
+        if remote != nil {
+            remote.destroy()
+        }
+        return
+    }
+}
+fn update_pickup(pack, dt) {
+    let pickup = pack.get("Pickup")
+    let transform = pack.get("Transform")
+    let model = pack.get("Model")
+    let collider = pack.get("Collider")
+    if !pickup.active {
+        pickup.timer -= dt
+        if pickup.timer <= 0.0 {
+            pickup.active = true
+            pickup.timer = 0.0
+            transform.position.y = pickup.baseY
+            model.visible = true
+            collider.enabled = true
+        }
+        return
+    }
+    transform.rotation.y += 70.0 * dt
+    transform.position.y = pickup.baseY + sin(time.elapsed * 2.0 + pack.id) * 0.14
+}
+fn collect_pickup(pack) {
+    let pickup = pack.get("Pickup")
+    if !pickup.active { return }
+    if pickup.kind == "health" {
+        if health >= maxHealth {
+            set_message("HEALTH FULL", 0.8)
+            return
+        }
+        health = min(maxHealth, health + pickup.amount)
+        if mpActive {
+            net.send("HEAL " + str(round(pickup.amount)))
+        }
+        set_message("+" + pickup.amount + " HEALTH", 1.0)
+    } else if pickup.kind == "ammo" {
+        weaponReserve[weaponIndex] += pickup.amount
+        set_message("+" + pickup.amount + " AMMO", 1.0)
+    } else {
+        return
+    }
+    pickup.active = false
+    pickup.timer = pickup.respawn
+    pack.get("Model").visible = false
+    pack.get("Collider").enabled = false
+}
 fn place_weapon(eye, forward, right) {
     let player = find("Player")
     var blocked = false
@@ -201,187 +933,378 @@ fn place_weapon(eye, forward, right) {
         let wallHit = physics.raycast(eye, forward, 1.45, player)
         if wallHit.hit { blocked = true }
     }
-
     let weapon = find("Weapon")
     if weapon != nil {
         let wt = weapon.get("Transform")
-        let bob = sin(time.elapsed * 9.0) * 0.012
-        wt.position = eye + forward * 0.95 + right * 0.32 - vec3(0.0, 0.22 + bob, 0.0)
-        wt.rotation = vec3(-pitch, yaw + 180.0, 0.0)
-        weapon.get("Mesh").visible = !blocked
-    }
-
-    let barrel = find("WeaponBarrel")
-    if barrel != nil {
-        let bt = barrel.get("Transform")
-        let bob = sin(time.elapsed * 9.0) * 0.012
-        bt.position = eye + forward * 1.20 + right * 0.32 - vec3(0.0, 0.20 + bob, 0.0)
-        bt.rotation = vec3(-pitch, yaw + 180.0, 0.0)
-        barrel.get("Mesh").visible = !blocked
+        let model = weapon.get("Model")
+        let bob = sin(bobPhase * 2.0) * 0.018 * bobStrength + sin(time.elapsed * 4.0) * 0.004
+        let sway = cos(bobPhase) * 0.012 * bobStrength
+        let kick = recoilKick
+        let modelScale = weaponModelScale[weaponIndex]
+        model.path = weaponModels[weaponIndex]
+        model.visible = !blocked && !(aiming && weaponIndex == 3)
+        wt.scale = vec3(modelScale, modelScale, modelScale)
+        wt.position = eye + forward * (0.75 - kick * 0.10) + right * (0.36 + sway) - vec3(0.0, 0.26 + bob - kick * 0.035, 0.0)
+        wt.rotation = vec3(-pitch - recoilPitch + kick * 1.8, yaw + recoilYaw + 180.0, 0.0)
     }
 }
-
-fn spawn_enemy() {
-    let enemy = spawn("Enemy")
-    let t = enemy.get("Transform")
-    let angle = random(0, 6.283185)
-    let radius = random(14.0, 18.0)
-    t.position = vec3(cos(angle) * radius, 0.9, sin(angle) * radius)
+fn switch_weapon(index) {
+    if index < 0 || index >= 4 { return }
+    if index == weaponIndex { return }
+    reloading = false
+    reloadTimer = 0.0
+    weaponIndex = index
+    fireCooldown = 0.20
+    set_message(weaponNames[index], 1.0)
 }
-
-fn begin_wave() {
-    wave += 1
-    waveDelay = 0.0
-    betweenWaves = false
-    let count = 2 + wave * 2
-    for i in 0..count-1 {
-        spawn_enemy()
+fn spawn_pickup(type, position) {
+    let pack = spawn(type)
+    pack.get("Transform").position = position
+    if pack.has("Pickup") {
+        pack.get("Pickup").baseY = position.y
     }
-    set_message("WAVE " + wave, 2.0)
-    hud.wave(wave)
 }
-
+fn spawn_pickups() {
+    spawn_pickup("HealthPack", vec3(14.0, -0.718, 14.0))
+    spawn_pickup("HealthPack", vec3(-14.0, -0.718, -14.0))
+    spawn_pickup("HealthPack", vec3(-2.0, -0.718, 18.0))
+    spawn_pickup("HealthPack", vec3(14.0, -0.718, -2.0))
+    spawn_pickup("AmmoPack", vec3(2.0, -0.918, 14.0))
+    spawn_pickup("AmmoPack", vec3(-2.0, -0.918, -14.0))
+    spawn_pickup("AmmoPack", vec3(14.0, -0.918, -14.0))
+    spawn_pickup("AmmoPack", vec3(-14.0, -0.918, 14.0))
+}
 fn reload() {
-    let need = 30 - ammo
+    if reloading { return }
+    let index = weaponIndex
+    let need = weaponMagSize[index] - weaponMag[index]
     if need <= 0 {
         set_message("MAGAZINE FULL", 1.0)
         return
     }
-    let take = min(need, reserve)
-    if take <= 0 {
+    if weaponReserve[index] <= 0 {
         set_message("NO RESERVE AMMO", 1.2)
         return
     }
-    ammo += take
-    reserve -= take
+    reloading = true
+    reloadTimer = weaponReloadTime[index]
+    set_message("RELOADING...", reloadTimer + 0.1)
+}
+fn finish_reload() {
+    if !reloading { return }
+    reloading = false
+    reloadTimer = 0.0
+    let index = weaponIndex
+    let need = weaponMagSize[index] - weaponMag[index]
+    let take = min(need, weaponReserve[index])
+    if take <= 0 { return }
+    weaponMag[index] += take
+    weaponReserve[index] -= take
     set_message("RELOADED", 0.8)
 }
-
 fn shoot(eye, forward, player) {
+    if reloading { return }
     if fireCooldown > 0.0 { return }
-    if ammo <= 0 {
+    let index = weaponIndex
+    if weaponMag[index] <= 0 {
         fireCooldown = 0.35
         set_message("NO AMMO - PRESS R", 1.2)
         return
     }
-
-    ammo -= 1
-    fireCooldown = 0.11
+    weaponMag[index] -= 1
+    fireCooldown = weaponDelay[index]
     hitMarker = 0.0
-
-    let muzzleRight = vec3(cos(radians(yaw)), 0.0, -sin(radians(yaw)))
-    spawn_spark(eye + forward * 1.34 + muzzleRight * 0.32 - vec3(0.0, 0.20, 0.0), 0.55)
-
-    let hit = physics.raycast(eye, forward, 120.0, player)
-    if !hit.hit { return }
-
-    if hit.entity.has("Enemy") {
-        let enemy = hit.entity
-        let et = enemy.get("Transform")
-        let enemyHealth = enemy.get("Health")
-        let headshot = hit.point.y > et.position.y + 0.65
-        var damage = 40
-        if headshot { damage = 100 }
-
-        enemyHealth.hp -= damage
-        hitMarker = 0.18
-
-        if enemyHealth.hp <= 0 {
-            spawn_spark(hit.point, 1.8)
-            enemy.destroy()
-            if headshot {
-                score += 150
+    let right = vec3(cos(radians(yaw)), 0.0, -sin(radians(yaw)))
+    let up = normalize(cross(right, forward))
+    var spread = weaponSpread[index]
+    if index == 3 && !aiming {
+        spread = 0.035
+    }
+    let muzzle = eye + forward * weaponMuzzle[index] + right * 0.32 - vec3(0.0, 0.20, 0.0)
+    spawn_spark(muzzle, 0.55)
+    recoilPitch += weaponRecoilPitch[index]
+    recoilYaw += random(0.0 - weaponRecoilYaw[index], weaponRecoilYaw[index])
+    recoilKick = min(1.0, recoilKick + weaponKickAmount[index])
+    knockback.x -= forward.x * weaponKnockback[index]
+    knockback.z -= forward.z * weaponKnockback[index]
+    player.get("Rigidbody").velocity.y -= forward.y * weaponKnockback[index]
+    let pellets = weaponPellets[index]
+    let baseDamage = weaponDamage[index]
+    for pellet in 0..pellets-1 {
+        let dir = normalize(
+            forward +
+            right * random(0.0 - spread, spread) +
+            up * random(0.0 - spread, spread))
+        let hit = physics.raycast(eye, dir, 140.0, player)
+        if !hit.hit { continue }
+        if !hit.entity.has("RemotePlayer") {
+            spawn_decal(hit.point, hit.normal)
+            if mpActive {
+                net.send(
+                    "DECAL " + str(hit.point.x) + " " + str(hit.point.y) + " " + str(hit.point.z) +
+                    " " + str(hit.normal.x) + " " + str(hit.normal.y) + " " + str(hit.normal.z))
+            }
+        }
+        if hit.entity.has("RemotePlayer") {
+            let remote = hit.entity
+            let remoteTransform = remote.get("Transform")
+            var damage = baseDamage
+            if hit.point.y > remoteTransform.position.y + 1.35 {
+                damage = baseDamage * 2
                 set_message("HEADSHOT", 1.0)
+            }
+            spawn_spark(hit.point, 1.3)
+            hitMarker = 0.22
+            if mpActive {
+                let remoteData = remote.get("RemotePlayer")
+                net.send("HIT " + str(remoteData.id) + " " + str(round(damage)))
+            }
+            continue
+        }
+        if hit.entity.has("Health") {
+            let enemy = hit.entity
+            let et = enemy.get("Transform")
+            let enemyHealth = enemy.get("Health")
+            let headshot = hit.point.y > et.position.y + 0.65
+            var damage = baseDamage
+            if headshot { damage = baseDamage * 2 }
+            enemyHealth.hp -= damage
+            hitMarker = 0.18
+            if enemyHealth.hp <= 0 {
+                spawn_spark(hit.point, 1.8)
+                if headshot {
+                    score += 150
+                    set_message("HEADSHOT", 1.0)
+                } else {
+                    score += 100
+                }
+                enemy.destroy()
             } else {
-                score += 100
+                spawn_spark(hit.point, 0.8)
+                if headshot { set_message("HEADSHOT", 1.0) }
             }
         } else {
-            spawn_spark(hit.point, 0.8)
-            if headshot { set_message("HEADSHOT", 1.0) }
+            spawn_spark(hit.point, 0.45)
         }
-    } else {
-        spawn_spark(hit.point, 0.45)
     }
 }
-
+fn save_game() {
+    let player = find("Player")
+    if player == nil { return }
+    let p = player.get("Transform").position
+    save.write("breach", "map", "objmap")
+    save.write("breach", "health", health)
+    save.write("breach", "weapon", weaponIndex)
+    save.write("breach", "mag", weaponMag)
+    save.write("breach", "reserve", weaponReserve)
+    save.write("breach", "score", score)
+    save.write("breach", "yaw", yaw)
+    save.write("breach", "pitch", pitch)
+    save.write("breach", "px", p.x)
+    save.write("breach", "py", p.y)
+    save.write("breach", "pz", p.z)
+    set_message("GAME SAVED - F9 TO LOAD", 1.5)
+}
+fn load_game() {
+    if !save.exists("breach") {
+        set_message("NO SAVE FILE", 1.5)
+        return
+    }
+    let savedMap = save.read("breach", "map", "")
+    let savedHealth = save.read("breach", "health", playerMaxHealth)
+    var savedWeapon = save.read("breach", "weapon", 0)
+    var savedMag = save.read("breach", "mag", [weaponMagSize[0], weaponMagSize[1], weaponMagSize[2], weaponMagSize[3]])
+    var savedReserve = save.read("breach", "reserve", [weaponStartReserve[0], weaponStartReserve[1], weaponStartReserve[2], weaponStartReserve[3]])
+    if savedMag.length < 4 { savedMag = [weaponMagSize[0], weaponMagSize[1], weaponMagSize[2], weaponMagSize[3]] }
+    if savedReserve.length < 4 { savedReserve = [weaponStartReserve[0], weaponStartReserve[1], weaponStartReserve[2], weaponStartReserve[3]] }
+    if savedWeapon < 0 || savedWeapon >= 4 { savedWeapon = weaponStartIndex }
+    let savedScore = save.read("breach", "score", 0)
+    let savedYaw = save.read("breach", "yaw", 0)
+    let savedPitch = save.read("breach", "pitch", 0)
+    let savedX = save.read("breach", "px", 0)
+    let savedY = save.read("breach", "py", 0.9)
+    let savedZ = save.read("breach", "pz", 0)
+    load_scene("Arena")
+    spawn_pickups()
+    let player = find("Player")
+    if player != nil && savedMap == "objmap" {
+        player.get("Transform").position = vec3(savedX, savedY, savedZ)
+    }
+    maxHealth = playerMaxHealth
+    health = min(savedHealth, maxHealth)
+    weaponIndex = savedWeapon
+    weaponMag = savedMag
+    weaponReserve = savedReserve
+    reloading = false
+    reloadTimer = 0.0
+    recoilPitch = 0.0
+    recoilYaw = 0.0
+    recoilKick = 0.0
+    knockback = vec3(0, 0, 0)
+    score = savedScore
+    yaw = savedYaw
+    pitch = savedPitch
+    paused = false
+    messageTimer = 0.0
+    hitMarker = 0.0
+    fireCooldown = 0.15
+    mouseLockFrames = 10
+    input.mouse_capture(true)
+    if savedMap == "objmap" {
+        set_message("GAME LOADED", 1.5)
+    } else {
+        set_message("OLD SAVE - SPAWNED ON NEW MAP", 2.5)
+    }
+}
 fn new_game(autoStart) {
     load_scene("Arena")
-    health = 100.0
-    ammo = 30
-    reserve = 120
+    spawn_pickups()
+    let spawnPlayer = find("Player")
+    if spawnPlayer != nil {
+        spawnPlayer.get("Transform").position = playerSpawn
+        spawnPlayer.get("Rigidbody").velocity = vec3(0, 0, 0)
+    }
+    maxHealth = playerMaxHealth
+    health = maxHealth
+    weaponIndex = weaponStartIndex
+    weaponMag = [weaponMagSize[0], weaponMagSize[1], weaponMagSize[2], weaponMagSize[3]]
+    weaponReserve = [weaponStartReserve[0], weaponStartReserve[1], weaponStartReserve[2], weaponStartReserve[3]]
+    reloading = false
+    reloadTimer = 0.0
+    recoilPitch = 0.0
+    recoilYaw = 0.0
+    recoilKick = 0.0
+    knockback = vec3(0, 0, 0)
     score = 0
-    wave = 0
     yaw = 0.0
     pitch = 0.0
-    fireCooldown = 0.0
     hitMarker = 0.0
-    gameOver = false
-    betweenWaves = false
-    waveDelay = 0.0
     messageTimer = 0.0
     paused = !autoStart
     mouseLockFrames = 10
     fireCooldown = 0.15
     input.mouse_capture(autoStart)
-
     let weapon = find("Weapon")
     if weapon != nil {
         let wt = weapon.get("Transform")
-        wt.position = vec3(0.32, 1.23, -0.95)
-        wt.rotation = vec3(0.0, 180.0, 0.0)
+        wt.position = vec3(0.36, 1.19, -0.75)
+        wt.rotation = vec3(0.0, 210.0, 0.0)
+        let initialScale = weaponModelScale[weaponIndex]
+        wt.scale = vec3(initialScale, initialScale, initialScale)
+        weapon.get("Model").path = weaponModels[weaponIndex]
+        weapon.get("Model").visible = true
     }
-    let barrel = find("WeaponBarrel")
-    if barrel != nil {
-        let bt = barrel.get("Transform")
-        bt.position = vec3(0.32, 1.25, -1.20)
-        bt.rotation = vec3(0.0, 180.0, 0.0)
-    }
-
     hud.show(true)
     hud.crosshair(true)
-    hud.health(health, 100)
-    hud.ammo(ammo, reserve)
+    hud.health(health, maxHealth)
+    hud.ammo(weaponMag[weaponIndex], weaponReserve[weaponIndex])
     hud.score(score)
-    hud.wave(wave)
-
-    if autoStart {
-        begin_wave()
-    } else {
+    if !autoStart {
         message = "CLICK TO PLAY"
     }
 }
-
 on start {
-    new_game(false)
+    let mode = engine.net_mode()
+    if mode == "client" {
+        mp_connect(engine.net_peer(), engine.net_port())
+    } else {
+        new_game(false)
+        paused = true
+        message = ""
+        messageTimer = 0.0
+        input.mouse_capture(false)
+        menu.open(mpDefaultServer, mpDefaultPort)
+    }
 }
-
 on key("R") {
-    if gameOver {
-        new_game(true)
-    } else if !paused {
+    if !paused {
         reload()
     }
 }
-
+on key("1") { switch_weapon(0) }
+on key("2") { switch_weapon(1) }
+on key("3") { switch_weapon(2) }
+on key("4") { switch_weapon(3) }
+on key("Q") { switch_weapon((weaponIndex + 1) % 4) }
 on key("Escape") {
-    if gameOver { return }
+    if menu.visible() { return }
+    if mpWaiting {
+        input.mouse_capture(false)
+        menu.open(mpServerIp, mpServerPort)
+        menu.status("CONNECTING...")
+        return
+    }
     paused = !paused
-    input.mouse_capture(!paused)
     if paused {
-        message = "PAUSED - CLICK TO RESUME"
+        input.mouse_capture(false)
+        menu.open(mpServerIp, mpServerPort)
+        message = ""
         messageTimer = 0.0
     } else {
+        menu.close()
+        input.mouse_capture(true)
         message = ""
         messageTimer = 0.0
         mouseLockFrames = 10
         fireCooldown = 0.15
     }
 }
-
+on key("F5") {
+    if mpMode == "" {
+        save_game()
+    }
+}
+on key("F9") {
+    if mpMode == "" {
+        load_game()
+    }
+}
+on trigger(a, b) {
+    var pack = nil
+    if a.has("Pickup") {
+        pack = a
+    } else if b.has("Pickup") {
+        pack = b
+    }
+    if pack != nil {
+        collect_pickup(pack)
+    }
+}
 on update(dt) {
+    if menu.visible() {
+        if menu.resume_requested() {
+            menu.clear_actions()
+            menu.close()
+            if mpWaiting {
+                net.close()
+                mpMode = ""
+                mpWaiting = false
+            }
+            maxHealth = playerMaxHealth
+            paused = false
+            input.mouse_capture(true)
+            mouseLockFrames = 10
+            fireCooldown = 0.15
+            message = ""
+            messageTimer = 0.0
+        } else if menu.connect_requested() {
+            let serverIp = menu.server()
+            let serverPort = menu.port()
+            menu.clear_actions()
+            menu.close()
+            mp_connect(serverIp, serverPort)
+        }
+    }
+    if mpMode != "" {
+        var netMessage = net.poll()
+        while netMessage != "" {
+            mp_handle(netMessage)
+            netMessage = net.poll()
+        }
+    }
     if messageTimer > 0.0 {
         messageTimer -= dt
-        if messageTimer <= 0.0 && !paused && !gameOver {
+        if messageTimer <= 0.0 && !paused {
             message = ""
         }
     }
@@ -393,193 +1316,122 @@ on update(dt) {
         fireCooldown -= dt
         if fireCooldown < 0.0 { fireCooldown = 0.0 }
     }
+    if reloading {
+        reloadTimer -= dt
+        if reloadTimer <= 0.0 {
+            finish_reload()
+        }
+    }
     if mouseLockFrames > 0 {
         mouseLockFrames -= 1
     }
-
-    hud.health(health, 100)
-    hud.ammo(ammo, reserve)
+    hud.health(health, maxHealth)
+    hud.ammo(weaponMag[weaponIndex], weaponReserve[weaponIndex])
     hud.score(score)
-    hud.wave(wave)
     hud.message(message)
     hud.hitmarker(hitMarker)
-
-    if gameOver { return }
-
     let player = find("Player")
     if player == nil { return }
     let pt = player.get("Transform")
     let rb = player.get("Rigidbody")
+    if pt.position.y < fallLimit {
+        pt.position = mpSpawn
+        rb.velocity = vec3(0, 0, 0)
+    }
     let eye = pt.position + vec3(0, 0.55, 0)
-
-    // --- mouse look -------------------------------------------------------
     let dx = clamp(input.mouse_dx(), -80.0, 80.0)
     let dy = clamp(input.mouse_dy(), -80.0, 80.0)
     if !paused && mouseLockFrames <= 0 {
-        yaw -= dx * 0.115
-        pitch -= dy * 0.115
-        pitch = clamp(pitch, -85.0, 85.0)
+        yaw -= dx * playerMouseSensitivity
+        pitch -= dy * playerMouseSensitivity
+        pitch = clamp(pitch, 0.0 - playerPitchLimit, playerPitchLimit)
     }
-
-    let yawRad = radians(yaw)
-    let pitchRad = radians(pitch)
+    recoilPitch = lerp(recoilPitch, 0.0, clamp(dt * weaponRecoilRecovery, 0.0, 1.0))
+    recoilYaw = lerp(recoilYaw, 0.0, clamp(dt * weaponRecoilRecovery, 0.0, 1.0))
+    recoilKick = lerp(recoilKick, 0.0, clamp(dt * 12.0, 0.0, 1.0))
+    knockback = lerp(knockback, vec3(0, 0, 0), clamp(dt * knockbackDecay, 0.0, 1.0))
+    let viewYaw = yaw + recoilYaw
+    let viewPitch = clamp(pitch + recoilPitch, 0.0 - playerPitchLimit, playerPitchLimit)
+    let yawRad = radians(viewYaw)
+    let pitchRad = radians(viewPitch)
     let forward = vec3(-sin(yawRad) * cos(pitchRad), sin(pitchRad), -cos(yawRad) * cos(pitchRad))
     let right = vec3(cos(yawRad), 0.0, -sin(yawRad))
     let flatForward = vec3(-sin(yawRad), 0.0, -cos(yawRad))
-
     if paused {
-        if input.mouse_pressed("Left") {
-            paused = false
-            input.mouse_capture(true)
-            mouseLockFrames = 10
-            fireCooldown = 0.15
-            if wave == 0 {
-                begin_wave()
-            } else {
-                message = ""
-            }
-        } else {
-            camera.move_to(eye)
-            camera.look_at(eye + forward)
-            place_weapon(eye, forward, right)
-            return
-        }
+        aiming = false
+        camera.set_fov(72.0)
+        camera.move_to(eye)
+        camera.look_at(eye + forward)
+        place_weapon(eye, forward, right)
+        return
     }
-
-    // --- movement ---------------------------------------------------------
+    aiming = weaponIndex == 3 && input.mouse_down("Right") && !paused
     var move = vec3(0, 0, 0)
     if input.key("W") { move += flatForward }
     if input.key("S") { move -= flatForward }
     if input.key("D") { move += right }
     if input.key("A") { move -= right }
-
-    var speed = 7.0
-    if input.key("Shift") { speed = 10.0 }
+    var speed = playerWalkSpeed
+    if input.key("Shift") { speed = playerRunSpeed }
+    if aiming { speed = playerAimSpeed }
     if length(move) > 0.0 {
         move = normalize(move) * speed
     }
-
-    rb.velocity.x = move.x
-    rb.velocity.z = move.z
-
-    let groundHit = physics.raycast(pt.position, vec3(0, -1, 0), 1.08, player)
-    if input.pressed("Space") && groundHit.hit {
-        rb.velocity.y = 6.5
+    rb.velocity.x = move.x + knockback.x
+    rb.velocity.z = move.z + knockback.z
+    let groundHit = physics.raycast(pt.position, vec3(0, -1, 0), 1.12, player)
+    if input.pressed("Space") {
+        jumpBuffer = playerJumpBuffer
     }
-
-    // --- shooting ---------------------------------------------------------
+    if jumpBuffer > 0.0 { jumpBuffer -= dt }
+    if jumpLock > 0.0 { jumpLock -= dt }
+    if groundHit.hit {
+        coyoteTimer = playerCoyoteTime
+    } else if coyoteTimer > 0.0 {
+        coyoteTimer -= dt
+    }
+    let wantsJump = input.pressed("Space") || (playerAutoJump && input.key("Space"))
+    if wantsJump && jumpLock <= 0.0 && (groundHit.hit || coyoteTimer > 0.0) {
+        rb.velocity.y = playerJumpSpeed
+        jumpLock = playerJumpLock
+        jumpBuffer = 0.0
+        coyoteTimer = 0.0
+    }
+    let hspeed = length(vec3(rb.velocity.x, 0.0, rb.velocity.z))
+    let grounded = groundHit.hit
+    if grounded {
+        if !wasGrounded {
+            landOffset = -min(cameraLandingMax, fallSpeed * cameraLandingScale)
+        }
+        fallSpeed = 0.0
+    } else {
+        fallSpeed = max(fallSpeed, -rb.velocity.y)
+    }
+    wasGrounded = grounded
+    var bobTarget = 0.0
+    if grounded && hspeed > 0.4 {
+        bobTarget = min(1.0, hspeed / 7.0)
+    }
+    if aiming {
+        bobTarget = bobTarget * cameraAimBobScale
+    }
+    bobStrength = lerp(bobStrength, bobTarget, clamp(dt * 8.0, 0.0, 1.0))
+    bobPhase += dt * (cameraBobFrequency + hspeed * cameraBobSpeedScale)
+    landOffset = lerp(landOffset, 0.0, clamp(dt * 9.0, 0.0, 1.0))
+    let bobX = cos(bobPhase) * cameraBobHorizontal * bobStrength
+    let bobY = sin(bobPhase * 2.0) * cameraBobVertical * bobStrength
+    let camEye = eye + right * bobX + vec3(0.0, bobY + landOffset, 0.0)
     if input.mouse_down("Left") {
         shoot(eye, forward, player)
     }
-
-    // --- camera and viewmodel --------------------------------------------
-    camera.move_to(eye)
-    camera.look_at(eye + forward)
-    place_weapon(eye, forward, right)
-
-    // --- enemies ----------------------------------------------------------
-    for enemy in find_all("Enemy") {
-        let et = enemy.get("Transform")
-        let erb = enemy.get("Rigidbody")
-        let ai = enemy.get("Enemy")
-        let pos = et.position
-        let toPlayer = pt.position - pos
-        let dist = length(toPlayer)
-
-        if ai.attackTimer > 0.0 {
-            ai.attackTimer -= dt
-        }
-        if ai.avoidTimer > 0.0 {
-            ai.avoidTimer -= dt
-        }
-
-        var desired = vec3(0.0, 0.0, 0.0)
-        if dist > 0.001 {
-            desired = normalize(toPlayer)
-        }
-
-        let feetY = pos.y - 0.9
-        let probe = pos + vec3(0.0, 0.20, 0.0)
-        let ahead = physics.raycast(probe, desired, 2.6, enemy)
-        let groundCheck = physics.raycast(pos, vec3(0, -1, 0), 1.06, enemy)
-        let grounded = groundCheck.hit
-
-        var aheadBlocked = ahead.hit
-        if ahead.hit && ahead.entity == player {
-            aheadBlocked = false
-        }
-
-        var moveDir = desired
-        if aheadBlocked && dist > ai.attackRange {
-            // Низкое препятствие: пробуем перепрыгнуть.
-            if grounded {
-                let front = pos + desired * 1.30
-                let topHit = physics.raycast(
-                    vec3(front.x, pos.y + 2.8, front.z),
-                    vec3(0, -1, 0), 5.0, enemy)
-                if topHit.hit {
-                    let obstacleTop = topHit.point.y
-                    if obstacleTop > feetY + 0.15 && obstacleTop <= feetY + 1.30 {
-                        erb.velocity.y = 7.2
-                    }
-                }
-            }
-
-            // Обход: пробуем вперёд-вправо и вперёд-влево, выбираем свободнее.
-            let side = vec3(-desired.z, 0.0, desired.x)
-            let rightDir = normalize(desired * 0.6 + side * 0.8)
-            let leftDir = normalize(desired * 0.6 - side * 0.8)
-            let rightHit = physics.raycast(probe, rightDir, 2.4, enemy)
-            let leftHit = physics.raycast(probe, leftDir, 2.4, enemy)
-
-            var rightClear = 2.4
-            var leftClear = 2.4
-            if rightHit.hit { rightClear = rightHit.distance }
-            if leftHit.hit { leftClear = leftHit.distance }
-
-            // Держим выбранную сторону 0.7 секунды, чтобы не дёргаться.
-            if ai.avoidTimer <= 0.0 {
-                if rightClear >= leftClear { ai.avoidSign = 1.0 }
-                else { ai.avoidSign = -1.0 }
-                ai.avoidTimer = 0.7
-            }
-
-            if ai.avoidSign > 0.0 { moveDir = rightDir }
-            else { moveDir = leftDir }
-
-            if rightClear < 0.75 && leftClear < 0.75 {
-                moveDir = -desired
-            }
-        } else {
-            ai.avoidTimer = 0.0
-        }
-
-        if dist > ai.attackRange {
-            erb.velocity.x = moveDir.x * ai.speed
-            erb.velocity.z = moveDir.z * ai.speed
-        } else {
-            erb.velocity.x = 0.0
-            erb.velocity.z = 0.0
-            if ai.attackTimer <= 0.0 {
-                ai.attackTimer = 0.75
-                health -= ai.damage
-                if health <= 0.0 {
-                    health = 0.0
-                    gameOver = true
-                    input.mouse_capture(false)
-                    message = "GAME OVER - PRESS R TO RESTART"
-                    messageTimer = 0.0
-                }
-            }
-        }
-
-        et.look_at(eye)
-        if et.position.y < -10.0 {
-            enemy.destroy()
-        }
+    if aiming {
+        camera.set_fov(25.0)
+    } else {
+        camera.set_fov(72.0)
     }
-
-    // --- hit sparks -------------------------------------------------------
+    camera.move_to(camEye)
+    camera.look_at(camEye + forward)
+    place_weapon(camEye, forward, right)
     for spark in find_all("Spark") {
         let fx = spark.get("FX")
         fx.life -= dt
@@ -587,20 +1439,26 @@ on update(dt) {
             spark.destroy()
         }
     }
-
-    // --- waves ------------------------------------------------------------
-    if !gameOver && find_all("Enemy").length == 0 {
-        if !betweenWaves {
-            betweenWaves = true
-            waveDelay = 3.0
-            let bonus = 50 * wave
-            score += bonus
-            set_message("WAVE CLEARED +" + bonus, 2.5)
-        } else {
-            waveDelay -= dt
-            if waveDelay <= 0.0 {
-                begin_wave()
-            }
+    for decal in find_all("Decal") {
+        let dc = decal.get("Decal")
+        dc.life -= dt
+        if dc.life <= 0.0 {
+            decal.destroy()
         }
+    }
+    for pack in find_all("HealthPack") {
+        update_pickup(pack, dt)
+    }
+    for pack in find_all("AmmoPack") {
+        update_pickup(pack, dt)
+    }
+    if mpActive {
+        mpStateTimer -= dt
+        if mpStateTimer <= 0.0 {
+            mpStateTimer = mpTickRate
+            mp_send_state()
+        }
+        mp_update_remotes(dt)
+        mp_prune_remotes()
     }
 }

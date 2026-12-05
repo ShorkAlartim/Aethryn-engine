@@ -1,0 +1,28 @@
+app "Save API Test"
+
+scene Main {
+    camera: Camera { position: vec3(0, 2, 5), look_at: vec3(0, 0, 0) }
+}
+
+on start {
+    save.clear("test_slot")
+
+    save.write("test_slot", "number", 42)
+    save.write("test_slot", "string", "hello")
+    save.write("test_slot", "vec", vec3(1, 2, 3))
+    save.write("test_slot", "color", rgb(0.2, 0.4, 0.8))
+    save.write("test_slot", "data", { hp: 75, items: [1, 2, 3] })
+
+    assert(save.read("test_slot", "number", 0) == 42, "number roundtrip")
+    assert(save.read("test_slot", "string", "") == "hello", "string roundtrip")
+    assert(save.read("test_slot", "vec", vec3(0, 0, 0)) == vec3(1, 2, 3), "vec3 roundtrip")
+    assert(save.read("test_slot", "missing", 123) == 123, "fallback")
+    assert(save.has("test_slot", "number"), "has")
+    assert(save.exists("test_slot"), "exists")
+
+    save.clear("test_slot")
+    assert(!save.exists("test_slot"), "clear removes slot")
+
+    print("save test OK")
+    quit()
+}

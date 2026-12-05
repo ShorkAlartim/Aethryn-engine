@@ -1,0 +1,19 @@
+app "Net helpers"
+config { width: 320 height: 240 }
+
+on start {
+    let parts = split("S 1.5 -2 3", " ")
+    assert(parts.length == 4, "split length")
+    assert(parts[0] == "S", "split first")
+    assert(to_number(parts[1]) == 1.5, "to_number positive")
+    assert(to_number(parts[2]) == -2.0, "to_number negative")
+    assert(to_number("nope") == 0.0, "to_number fallback")
+
+    assert(net.host(17879), "bind UDP port")
+    assert(net.role() == "host", "host role")
+    assert(!net.connected(), "not connected yet")
+    net.close()
+    assert(net.role() == "", "closed")
+    print("net helpers OK")
+    quit()
+}

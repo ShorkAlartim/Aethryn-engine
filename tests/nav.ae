@@ -1,0 +1,33 @@
+app "A* Nav Test"
+
+scene Main {
+    entity Crate {
+        Transform { position: vec3(0, 1, -5), scale: vec3(3, 2, 3) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+
+    entity LowCover {
+        Transform { position: vec3(6, 0.6, -5), scale: vec3(4, 1.2, 2) }
+        Collider { shape: "box", size: vec3(1, 1, 1) }
+    }
+}
+
+on start {
+    assert(nav.build(vec3(-15, 0, -15), vec3(30, 0, 30), 1.0, 0.45, 1.35), "nav build")
+
+    let around = nav.path(vec3(0, 0, 0), vec3(0, 0, -10))
+    assert(around.length > 0, "crate path exists")
+    for point in around {
+        assert(!nav.blocked(point.pos), "path must not cross blocked cells")
+    }
+
+    let through = nav.path(vec3(6, 0, 0), vec3(6, 0, -10))
+    var jumps = 0
+    for point in through {
+        if point.jump { jumps += 1 }
+    }
+    assert(jumps > 0, "low cover path must contain jump cells")
+
+    print("nav test OK: around=", around.length, " through=", through.length, " jumps=", jumps)
+    quit()
+}

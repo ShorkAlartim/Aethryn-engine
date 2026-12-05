@@ -1,0 +1,22 @@
+app "Menu state"
+config { width: 320 height: 240 }
+
+on start {
+    menu.open("10.0.0.5", 27015)
+    assert(menu.visible(), "menu visible")
+    assert(menu.server() == "10.0.0.5", "server field")
+    assert(menu.port() == 27015, "port field")
+    assert(!menu.resume_requested(), "no resume yet")
+    assert(!menu.connect_requested(), "no connect yet")
+
+    menu.set_server("127.0.0.1")
+    menu.set_port(7777)
+    menu.status("TEST")
+    assert(menu.server() == "127.0.0.1", "server setter")
+    assert(menu.port() == 7777, "port setter")
+
+    menu.close()
+    assert(!menu.visible(), "menu closed")
+    print("menu state OK")
+    quit()
+}
