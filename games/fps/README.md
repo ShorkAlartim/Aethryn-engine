@@ -128,7 +128,7 @@ games/fps/map/map.obj
 - на проходимых hull/mesh-поверхностях игрок поднимается вертикально,
   поэтому пандус не толкает его назад по нормали;
 - по наклонным поверхностям можно идти вверх без ступенек и прыжков;
-- карта масштабируется в **2 раза** (`MAP_SCALE = 2.0`);
+- карта масштабируется в **2 раза** (`scale` в `map.json`);
 - невидимые границы по краям карты;
 - если игрок падает ниже карты, он возвращается на точку спавна;
 - спавн, аптечки и патроны расставлены на нижней базовой площадке.
@@ -141,7 +141,104 @@ python3 scripts/generate_map_from_obj.py
 
 Скрипт перезаписывает `scene Arena` в `game.ae`, создаёт
 `assets/map_parts/`, обновляет `playerSpawn` и `fallLimit`.
-Масштаб карты задаётся константой `MAP_SCALE` в начале скрипта.
+
+### Данные карты
+
+Рядом с `map.obj` лежат два файла с данными карты:
+
+```text
+games/fps/map/map.json
+games/fps/map/map.colliders.json
+```
+
+Визуальные сущности `MapPartNNN` вынесены в отдельный файл:
+
+```text
+games/fps/map/map_parts.ae
+```
+
+Коллайдеры `MapObbNNN`, `MapHullNNN` и `MapBorder*` вынесены в:
+
+```text
+games/fps/map/map_colliders.ae
+```
+
+`game.ae` подключает оба файла:
+
+```aethryn
+include "map/map_parts.ae"
+include "map/map_colliders.ae"
+```
+
+`map_colliders.ae` генерируется из `map.colliders.json`. Править вручную
+нужно JSON, а не `.ae`-файл.
+
+Include раскрывается до парсинга, поэтому работает и в `run`, и в
+`build`, и в обфусцированном релизе.
+
+`map.json` — основные настройки:
+
+```json
+{
+  "version": 1,
+  "map_file": "map.obj",
+  "scale": 2.0,
+  "spawn": [0.0, -1.017754, 0.0],
+  "fall_limit": -37.5521,
+  "exclude_materials": [],
+  "exclude_objects": [],
+  "collision": {
+    "file": "map.colliders.json",
+    "auto_generate": false,
+    "obb_ratio_min": 0.97,
+    "obb_ratio_max": 1.03
+  }
+}
+```
+
+- `scale` — масштаб карты.
+- `spawn` — точка появления игрока.
+- `fall_limit` — высота возврата на спавн.
+- `exclude_materials` — материалы, которые не попадают в визуальную сцену.
+  Коллизии при этом остаются.
+- `exclude_objects` — объекты, которые исключаются и из визуала, и из коллизий.
+- `collision.file` — файл с коллайдерами.
+- `collision.auto_generate`:
+  - `false` — использовать готовый `map.colliders.json`;
+  - `true` — перегенерировать коллайдеры и перезаписать файл.
+
+`map.colliders.json` — готовые коллайдеры:
+
+```json
+{
+  "version": 1,
+  "colliders": [
+    {
+      "name": "MapObb000",
+      "object": "Cube.004_Cube.007",
+      "type": "obb",
+      "position": [0, 0, 0],
+      "size": [1, 1, 1],
+      "axis_x": [1, 0, 0],
+      "axis_y": [0, 1, 0],
+      "axis_z": [0, 0, 1]
+    },
+    {
+      "name": "MapHull000",
+      "object": "Cube.024_Cube.023",
+      "type": "hull",
+      "asset": "assets/map_collision/MapObj002.obj"
+    }
+  ]
+}
+```
+
+Файл можно править вручную. Если меняешь `map.obj` и хочешь
+пересобрать коллайдеры — поставь `"auto_generate": true` и запусти
+генератор. После этого верни `false`, чтобы ручные правки не затирались.
+
+`MapPart011` — это визуальная часть материала `019`. Она используется
+тремя платформами и по умолчанию остаётся на карте.
 
 ## Мультиплеер (LAN, 2–16 игроков)
 

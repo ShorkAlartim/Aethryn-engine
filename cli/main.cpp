@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -183,6 +184,80 @@ std::string readTextFile(const fs::path& path, std::string& error) {
     return buffer.str();
 }
 
+std::string expandIncludesImpl(const fs::path& filePath, const std::string& source,
+                               std::string& error, std::set<std::string>& active, int depth) {
+    if (depth > 32) {
+        error = "include depth limit exceeded";
+        return {};
+    }
+    std::error_code ec;
+    fs::path canonical = fs::weakly_canonical(filePath, ec);
+    if (ec) canonical = filePath;
+    const std::string key = canonical.string();
+    if (active.count(key) != 0) {
+        error = "include cycle: '" + key + "'";
+        return {};
+    }
+    active.insert(key);
+
+    std::istringstream input(source);
+    std::ostringstream output;
+    std::string line;
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t first = line.find_first_not_of(" \t");
+        bool handled = false;
+        if (first != std::string::npos && line.compare(first, 7, "include") == 0) {
+            const size_t after = first + 7;
+            if (after < line.size() && (line[after] == ' ' || line[after] == '\t')) {
+                const size_t quote1 = line.find('"', after);
+                const size_t quote2 = quote1 == std::string::npos ? std::string::npos
+                                                                  : line.find('"', quote1 + 1);
+                if (quote1 != std::string::npos && quote2 != std::string::npos) {
+                    const std::string tail = line.substr(quote2 + 1);
+                    if (tail.find_first_not_of(" \t") == std::string::npos) {
+                        const std::string includeName = line.substr(quote1 + 1, quote2 - quote1 - 1);
+                        const fs::path includePath = canonical.parent_path() / includeName;
+                        std::string includeError;
+                        const std::string includeSource = readTextFile(includePath, includeError);
+                        if (!includeError.empty()) {
+                            error = includeError + " (included from '" + filePath.string() + "')";
+                            active.erase(key);
+                            return {};
+                        }
+                        std::string expanded = expandIncludesImpl(includePath, includeSource, error,
+                                                                  active, depth + 1);
+                        if (!error.empty()) {
+                            active.erase(key);
+                            return {};
+                        }
+                        const std::string indent = line.substr(0, first);
+                        std::istringstream includeStream(expanded);
+                        std::string includeLine;
+                        while (std::getline(includeStream, includeLine)) {
+                            if (!includeLine.empty() && includeLine.back() == '\r') {
+                                includeLine.pop_back();
+                            }
+                            if (!includeLine.empty()) output << indent;
+                            output << includeLine << '\n';
+                        }
+                        handled = true;
+                    }
+                }
+            }
+        }
+        if (!handled) output << line << '\n';
+    }
+    active.erase(key);
+    return output.str();
+}
+
+std::string expandIncludes(const fs::path& filePath, const std::string& source,
+                           std::string& error) {
+    std::set<std::string> active;
+    return expandIncludesImpl(filePath, source, error, active, 0);
+}
+
 std::string selfExecutablePath(const char* argv0) {
 #if defined(_WIN32)
     char buffer[MAX_PATH * 4];
@@ -325,7 +400,12 @@ int commandRun(const std::vector<std::string>& args, const std::string& selfPath
     }
 
     std::string error;
-    const std::string source = readTextFile(scriptPath, error);
+    std::string source = readTextFile(scriptPath, error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
+        return 1;
+    }
+    source = expandIncludes(scriptPath, source, error);
     if (!error.empty()) {
         std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
         return 1;
@@ -347,7 +427,12 @@ int commandCheck(const std::vector<std::string>& args) {
     }
     const std::string scriptPath = args[0];
     std::string error;
-    const std::string source = readTextFile(scriptPath, error);
+    std::string source = readTextFile(scriptPath, error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
+        return 1;
+    }
+    source = expandIncludes(scriptPath, source, error);
     if (!error.empty()) {
         std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
         return 1;
@@ -453,7 +538,12 @@ int commandBuild(const std::vector<std::string>& args, const std::string& selfPa
 #endif
 
     std::string error;
-    const std::string source = readTextFile(scriptPath, error);
+    std::string source = readTextFile(scriptPath, error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
+        return 1;
+    }
+    source = expandIncludes(scriptPath, source, error);
     if (!error.empty()) {
         std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
         return 1;
@@ -567,7 +657,12 @@ int commandObfuscate(const std::vector<std::string>& args) {
     }
 
     std::string error;
-    const std::string source = readTextFile(inputPath, error);
+    std::string source = readTextFile(inputPath, error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
+        return 1;
+    }
+    source = expandIncludes(inputPath, source, error);
     if (!error.empty()) {
         std::fprintf(stderr, "[aethryn] %s\n", error.c_str());
         return 1;
